@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "cljn_faust",
+  "project_id": "05785e6f-adc6-4870-bb5e-9baaf46cf367"
+}

@@ -3,6 +3,7 @@
 (cpp/raw "
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -39,7 +40,7 @@ namespace fy {
 
   inline char const *synth = \"import(\\\"stdfaust.lib\\\"); f=hslider(\\\"freq\\\",110,20,2000,0.01); c=hslider(\\\"cutoff\\\",1200,50,8000,1):si.smoo;\"
     \"process = os.sawtooth(f)+os.sawtooth(f*1.01)+os.sawtooth(f*0.99) : fi.resonlp(c,3,0.3) <: dm.zita_light;\";
-  inline char const *av[] = { \"-I\", \"/tmp/fx/faust/share/faust\", nullptr };
+  inline char const *av[] = { \"-I\", std::getenv(\"FAUST_LIBRARIES\"), nullptr };
 
   inline Box load(std::string &err) { int i = 0, o = 0; return DSPToBoxes(\"synth\", synth, 2, av, &i, &o, err); }
 

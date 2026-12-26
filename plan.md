@@ -17,6 +17,7 @@ The basic idea works. Spikes in `spikes/` ran inside a ClojureNative JIT process
 | Can Clojure call Box constructors directly? | Yes: `(cpp/boxMul (cpp/boxWire) (cpp/boxReal ...))` compiled and gave correct samples |
 | Can the Faust standard library be used? | Yes, through `DSPToBoxes` |
 | Do the LLVM, interpreter and C++ backends agree? | Yes, within 2.7e-7 over one second |
+| Can both compile at the same time? | Yes: 849 Faust compiles during evals and forced GCs, no failures |
 | Can compiled code be freed? | Yes for LLVM factories; RSS levels off |
 | Do invalid graphs fail cleanly? | Yes for one arity error; more cases needed |
 

@@ -24,6 +24,13 @@ statically. Faust links with `--exclude-libs,ALL`, so the archive's symbols are 
   error message, C++ exceptions still worked afterwards, and the process exited with 0.
 - `spikes/angles.jank`: 400 further factory create/delete cycles without failure.
 
+- `spikes/concurrent.jank`, three runs: a C++ thread compiled a library synth in a loop
+  (849 compiles in total, three in four with LLVM) while the main thread did 300 evals and
+  600 `cpp/raw`-related evals per run, allocated, and forced a GC every fifth round. No compile
+  failed and no eval was wrong. A third thread rendered 256-frame blocks at 48 kHz pace: 0 of
+  about 32,600 blocks finished late. The worst block took 2.8 ms of the 5.3 ms budget in one
+  run and about 0.2 ms in the others. The cause of the 2.8 ms block is not known.
+
 ## Decision
 
 Take `pkgs.faust` from ClojureNative's nixpkgs and load it in process. Don't build a custom
@@ -35,5 +42,5 @@ Faust, and don't move compilation to another process, unless new evidence calls 
   derivation is an optimisation, not a prerequisite.
 - The 8 exported weak symbols are a small remaining interposition risk. Recheck them on
   every Faust or ClojureNative upgrade; the coexistence spike should become a test.
-- Not tested: AOT binaries, aarch64, macOS, compiling in both LLVMs at the same time, and
-  long sessions.
+- Not tested: AOT binaries, aarch64, macOS, real audio hardware, and sessions longer than
+  about a minute.

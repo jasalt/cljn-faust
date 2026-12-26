@@ -5,6 +5,7 @@ Throwaway probes behind the ADRs in `docs/adr/`. Not project code.
 - `coexistence.jank`: stock libfaust (static LLVM 21) inside ClojureNative (LLVM 23).
 - `angles.jank`: direct interop, LLVM, interpreter and C++ source backends on one synth.
   `fy::classic` sets the C++ locale; remove the call in `-main` to reproduce the crash.
+- `concurrent.jank`: libfaust compiles, ClojureNative evals, GC and a paced render thread at once.
 
 ```sh
 nix develop -c ./dev angles

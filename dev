@@ -7,5 +7,5 @@ cd "$(dirname "$0")"
 : "${FAUST_PREFIX:?run inside the dev shell: nix develop}"
 ns=${1:?usage: ./dev <namespace> [args...]}
 shift
-exec "$JANK" -I "$FAUST_PREFIX/include" -L "$FAUST_PREFIX/lib" -l faust \
+exec "$JANK" -I native -I test -I "$FAUST_PREFIX/include" -L "$FAUST_PREFIX/lib" -l faust \
   --module-path src:test:spikes run-main "$ns" ${@+-- "$@"}

@@ -26,12 +26,43 @@
 
 (defn max-step [xs] (reduce max 0.0 (map (fn [a b] (abs (- a b))) xs (rest xs))))
 
+(defn fade-frames
+  "Length of the crossfade between two constants, measured in the output."
+  []
+  (play-graph! 0.25)
+  (e/capture 12000)
+  (play-graph! 0.5)
+  (inc (count (filter #(> (abs (- % 0.5)) 1.0e-6) (first (e/capture 12000))))))
+
+(defn change-rate! [rate]
+  (e/start-audio! :null rate 256)
+  (e/stop-audio!))
+
+(defn check-fade [label frames]
+  (let [n (fade-frames)]
+    (check (str label ": " frames " frames, got " n) (<= (abs (- n frames)) 2))))
+
 (defn synth [k]
   [:* 0.2 [:faust "fi.lowpass(2)" (+ 800.0 (* 10.0 k)) [:faust "os.sawtooth" (+ 110.0 k)]]])
 
 (defn -main [& args]
   ;; Offline, so every sample can be checked
   (e/set-gain! 1.0)
+  ;; The fade time is kept when the sample rate changes. Before any set-fade!.
+  (check-fade "default fade, 20 ms at 48 kHz" 960)
+  (change-rate! 96000)
+  (check-fade "default fade, 20 ms at 96 kHz" 1920)
+  (e/set-fade! 50)
+  (check-fade "50 ms at 96 kHz" 4800)
+  (change-rate! 48000)
+  (check-fade "50 ms at 48 kHz" 2400)
+  (e/set-fade! 0)
+  (change-rate! 96000)
+  (check-fade "no fade stays no fade" 1)
+  (change-rate! 48000)
+  (e/set-fade! 10)
+  (e/silence! 0)
+  (e/capture 1200)
   (e/set-fade! 10)                      ; 480 frames
   (check "silence before anything plays" (every? zero? (first (e/capture 64))))
   (play-graph! 0.5)

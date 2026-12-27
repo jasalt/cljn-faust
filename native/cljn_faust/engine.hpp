@@ -420,7 +420,7 @@ namespace cfaust
     std::atomic<float> scope[scope_size]{}; // latest output, both sides averaged
     std::atomic<unsigned> scope_head{ 0 };
     std::atomic<route_map> routes{ all_to_main() };
-    std::atomic<int> fade_frames{ 960 };
+    std::atomic<int> fade_frames{ 960 }; // `fade` at the current sample rate
     std::atomic<long long> blocks{ 0 }, xruns{ 0 }, swaps{ 0 }, max_block_ns{ 0 }, bad_samples{ 0 };
 
     // Audio side (control side while no driver runs)
@@ -435,7 +435,7 @@ namespace cfaust
     std::mutex control;
     driver_kind driver{ driver_kind::none };
     int sr{ 48000 };
-    double warm_up{ 0 }; // seconds
+    double fade{ 0.02 }, warm_up{ 0 }; // seconds
     std::thread null_thread;
     std::atomic<bool> null_run{ false };
     PaStream *stream{ nullptr };
@@ -564,6 +564,12 @@ namespace cfaust
       collect_locked();
     }
 
+    void set_fade_locked(double seconds)
+    {
+      fade = seconds;
+      fade_frames.store(std::max(1, int(fade * sr)));
+    }
+
     // Voices made for another sample rate restart at the new one.
     void prepare_locked(int new_sr)
     {
@@ -572,6 +578,7 @@ namespace cfaust
       if(new_sr == sr) return;
       if(tape.on) throw std::runtime_error("the sample rate can't change while recording");
       sr = new_sr;
+      set_fade_locked(fade);
       for(slot &s : slots)
         for(voice *v : { s.current, s.fading, s.pending.load() })
           if(v) { v->init(sr); v->drop_lead(); }
@@ -778,7 +785,7 @@ namespace cfaust
   {
     if(!(ms >= 0 && ms <= 60000)) throw std::runtime_error("fade must be 0 to 60000 ms");
     std::lock_guard<std::mutex> const l{ eng.control };
-    eng.fade_frames.store(std::max(1, int(ms * 0.001 * eng.sr)));
+    eng.set_fade_locked(ms * 0.001);
   }
 
   inline void set_warm_up_ms(double ms)

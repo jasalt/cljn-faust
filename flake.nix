@@ -27,6 +27,7 @@
             JANK = "${jankPkg}/bin/jank";
             # Not in `packages`: the scripts pass these paths explicitly.
             FAUST_PREFIX = "${pkgs.faust}";
+            PORTAUDIO_PREFIX = "${pkgs.portaudio}";
             FAUST_LIBRARIES = "${pkgs.faust}/share/faust";
           };
         });

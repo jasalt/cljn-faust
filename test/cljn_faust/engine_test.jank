@@ -1,0 +1,89 @@
+(ns cljn-faust.engine-test
+  "Pass a number of seconds to run the hot-swap part for longer."
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.lower :as l]
+            [cljn-faust.session :as s]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def failures (atom 0))
+
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception x (str (cpp/.what x)))
+       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
+
+(defn close? [a b] (< (abs (- a b)) 1.0e-4))
+
+(defn play-graph!
+  "Compiles, plays and drops the id: the engine keeps what it needs."
+  [& outputs]
+  (let [p (l/compile-graph {:inputs [] :outputs (vec outputs)})]
+    (e/play! p)
+    (s/free! p)))
+
+(defn max-step [xs] (reduce max 0.0 (map (fn [a b] (abs (- a b))) xs (rest xs))))
+
+(defn synth [k]
+  [:* 0.2 [:faust "fi.lowpass(2)" (+ 800.0 (* 10.0 k)) [:faust "os.sawtooth" (+ 110.0 k)]]])
+
+(defn -main [& args]
+  ;; Offline, so every sample can be checked
+  (e/set-gain! 1.0)
+  (e/set-fade! 10)                      ; 480 frames
+  (check "silence before anything plays" (every? zero? (first (e/capture 64))))
+  (play-graph! 0.5)
+  (let [[l r] (e/capture 600)]
+    (check "fades in, mono on both sides"
+           (and (= l r) (< (first l) 0.01) (close? 0.5 (last l)) (< (max-step l) 0.002))))
+  (play-graph! -0.5 0.25)
+  (let [[l r] (e/capture 600 100)]
+    (check "crossfade has no jump, stereo stays separate"
+           (and (< (max-step l) 0.003) (< (max-step r) 0.003) (close? -0.5 (last l)) (close? 0.25 (last r)))))
+  (play-graph! 0.1)
+  (e/capture 256)                       ; mid-fade
+  (play-graph! 0.9)                     ; superseded before it is ever heard
+  (play-graph! 0.3)
+  (let [[l _] (e/capture 1200)]
+    (check "swaps during a fade wait, and the newest wins"
+           (and (close? 0.3 (last l)) (< (max-step l) 0.003) (< (reduce max l) 0.31))))
+  (e/collect!)
+  (check "only the playing voice and its code are alive"
+         (and (= 1 (:live-voices (e/stats))) (= 1 (s/live-processors))))
+  (e/reset-stats!)
+  (play-graph! [:sqrt [:slider "z" -1 -1 1 1]])
+  (let [[l _] (e/capture 1200)]
+    (check "NaN never reaches the output" (and (zero? (last l)) (pos? (:bad-samples (e/stats))))))
+  (e/silence!)
+  (e/capture 1200)
+  (e/collect!)
+  (check "silence! releases the code" (zero? (s/live-processors)))
+
+  ;; Hot swap in real time on the null driver
+  (let [seconds (if (seq args) (parse-long (first args)) 5)
+        swaps (* 4 seconds)]
+    (e/set-fade! 20)
+    (e/reset-stats!)
+    (e/start-audio! :null 48000 256)
+    (check "starting twice is an error" (re-find #"already running" (or (error-of #(e/start-audio! :null)) "")))
+    (check "capture while running is an error" (some? (error-of #(e/capture 1))))
+    (dotimes [k swaps]
+      (play-graph! (synth k))
+      (cpp/cfaust_test.sleep_ms 200))
+    (e/silence!)
+    (cpp/cfaust_test.sleep_ms 100)
+    (e/stop-audio!)
+    (let [st (e/stats)]
+      (println "null driver:" st)
+      (check "every swap was heard" (= (inc swaps) (:swaps st)))
+      (check "no xruns" (zero? (:xruns st)))
+      (check "nothing freed on the audio thread" (zero? (:audio-thread-frees st)))
+      (check "no code leaked" (zero? (s/live-processors)))))
+
+  (if (zero? @failures)
+    (println "engine-test passed")
+    (println "engine-test FAILED:" @failures)))

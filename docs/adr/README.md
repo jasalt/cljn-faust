@@ -9,6 +9,7 @@
 | [boxes-with-named-inputs](2026-12-27-boxes-with-named-inputs.md) | Accepted | Graph data uses names and is lowered to Boxes, not Signals |
 | [graph-data-model](2026-12-27-graph-data-model.md) | Accepted | Expression vectors, checked before compiling |
 | [compiler-session-and-threading](2026-12-27-compiler-session-and-threading.md) | Accepted | Serialized compiler, no libfaust on the audio thread |
+| [engine-hot-swap](2026-12-27-engine-hot-swap.md) | Accepted | Crossfade between separate voices; free on the control thread |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is
 tracked in beads (`bd ready`), not here.

@@ -1,7 +1,7 @@
 # ADR: One serialized compiler session, no libfaust calls on the audio thread
 
 - Date: 2026-12-27
-- Status: Accepted. Points 1, 2 and 5 are implemented in part; see Implementation
+- Status: Accepted. Points 1 to 4 are implemented
 - Beads: cljn-faust-s8o.1
 
 ## Context
@@ -44,4 +44,5 @@ From Faust master (2.98.4) source:
 compiling at once with failing imports mixed in. It passes in the JIT and in a dynamic AOT build.
 A small static AOT program using the same code also passes.
 
-Still open: points 3 and 4 belong to the audio engine, and point 5 to C++ export.
+Points 3 and 4 are implemented by the [audio engine](2026-12-27-engine-hot-swap.md). Point 5 is
+still open and belongs to C++ export.

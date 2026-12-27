@@ -5,7 +5,8 @@
             [cljn-faust.sounds :as x]
             [example-synths :as ex]))
 
-(cpp/raw "#include <cljn_faust/export_check.hpp>")
+(cpp/raw "#include <cljn_faust/export.hpp>
+#include <cljn_faust/export_check.hpp>")
 
 (def failures (atom 0))
 (defn check [label ok]

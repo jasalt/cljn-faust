@@ -18,7 +18,7 @@ The basic idea works. Spikes in `spikes/` ran inside a ClojureNative JIT process
 | Can the Faust standard library be used? | Yes, through `DSPToBoxes` |
 | Do the LLVM, interpreter and C++ backends agree? | Yes, within 2.7e-7 over one second |
 | Can both compile at the same time? | Yes: 849 Faust compiles during evals and forced GCs, no failures |
-| Does it work in AOT binaries? | Yes, with the dynamic and static runtimes; static has no `eval` |
+| Does it work in AOT binaries? | Yes, with the dynamic and static runtimes, including engine, exports and window; static has no `eval` |
 | Can compiled code be freed? | Yes for LLVM factories; RSS levels off |
 | Do invalid graphs fail cleanly? | Yes for one arity error; more cases needed |
 
@@ -140,7 +140,7 @@ than real time. 1000 recompiles while playing gave no xruns, a worst block of 0.
 | Large graphs compile too slowly for live use | Cache, keep the old sound until ready, interpreter preview |
 | libfaust lock blocks control operations during a compile | Never touch it from the audio thread; measure control delays |
 | Clojure GC pauses reach the audio thread | Audio thread runs C++ only and isn't registered with the GC; verify under load |
-| AOT binaries behave differently from the JIT | Early AOT spike; `../jank-synth` hit include-path and duplicate-`inline` problems |
+| AOT binaries behave differently from the JIT | All tests also run compiled: `AOT=dynamic` or `static` with `./run-tests` |
 | Disk space: `/home` has 2.1 GB free and Faust unpacks to 910 MB | Free space before the flake, or slim the package |
 | Licensing | libfaust is LGPL 2.1 or later; architecture headers have an exception. Library functions carry their own licences: check before shipping exports |
 

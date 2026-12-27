@@ -22,6 +22,17 @@ related JIT problem.
 `session` in namespace `cljn_faust` then fails to compile in AOT builds, but works in the JIT.
 **Do:** native code here uses the namespace `cfaust`.
 
+## Two mistakes that only AOT builds notice
+
+- Using a native function whose header only another namespace includes. The JIT accepts it; an AOT
+  build fails with `use of undeclared identifier`. Include the header in each namespace that uses it.
+- Defining a function named like one in `clojure.core`, such as `run!`. The JIT warns and replaces
+  it; an AOT program builds, then stops at start with `run! already refers to ...`. A static program
+  exits with status 0 even so. Use another name, or try `(:refer-clojure :exclude [run!])`, which
+  we haven't tested.
+
+`AOT=dynamic ./run-tests` finds both.
+
 ## The JIT compiles C++ at `-O0`
 
 Pass `JANK_FLAGS=-O1 ./dev <ns>` before measuring code compiled through `cpp/raw`.

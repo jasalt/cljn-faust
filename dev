@@ -2,6 +2,8 @@
 # Start a REPL, or run a namespace's -main, in the ClojureNative JIT with
 # libfaust and PortAudio loaded.
 # Usage: nix develop -c ./dev [<namespace> [args...]]
+#        AOT=dynamic|static ... ./dev <namespace> [args...]   builds a program in
+#          target/aot-<runtime>/<namespace> and runs it; static has no eval
 #        nix develop .#ui -c ./dev ...   also loads Qt, for cljn-faust.ui
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -25,4 +27,10 @@ flags+=(--module-path "$modules")
 if [ $# -eq 0 ]; then exec "$JANK" "${flags[@]}" repl; fi
 ns=$1
 shift
+if [ -n "${AOT:-}" ]; then
+  dir=target/aot-$AOT/$ns
+  rm -rf "$dir" # compiled modules don't notice changed headers
+  "$JANK" -O2 --runtime "$AOT" --target-dir "$dir" "${flags[@]}" compile "$ns" --name program
+  exec "$dir/program" "$@"
+fi
 exec "$JANK" "${flags[@]}" run-main "$ns" ${@+-- "$@"}

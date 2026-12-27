@@ -25,8 +25,8 @@ The basic idea works. Spikes in `spikes/` ran inside a ClojureNative JIT process
 One trap: ClojureNative's global C++ locale corrupts Faust's numbers and causes crashes. See the
 [locale ADR](docs/adr/2026-12-27-classic-locale-for-libfaust.md).
 
-Not tested yet: real audio output, hot swap, polyphony and any
-platform except x86_64 Linux.
+Hot swap and polyphony work on the null driver. Not tested yet: real audio output and any platform
+except x86_64 Linux.
 
 ## 2. Architecture
 
@@ -145,8 +145,9 @@ than real time. 1000 recompiles while playing gave no xruns, a worst block of 0.
 
 ## 7. Decisions still open
 
-1. State handling across swaps beyond crossfading.
-2. `mydsp_poly` from Faust, or our own voice handling.
-3. How exports are packaged, and whether they reuse the `../jank-synth` CLAP code.
+1. Whether synths can feed each other, so that an echo or reverb is shared by notes and outlives
+   edits. Both the [polyphony](docs/adr/2026-12-27-polyphony.md) and
+   [swap](docs/adr/2026-12-27-state-across-swaps.md) decisions run into this.
+2. How exports are packaged, and whether they reuse the `../jank-synth` CLAP code.
 
 Each becomes an ADR when its task closes.

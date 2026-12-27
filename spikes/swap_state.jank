@@ -1,0 +1,62 @@
+(ns swap-state
+  "What a swap does to the level of a sound, for several fades and warm-ups.
+  Run: nix develop -c ./dev swap-state"
+  (:require [cljn-faust.lower :as l]
+            [cljn-faust.session :as s]
+            [cljn-faust.sounds :as x]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def sr 48000)
+(def window 480)
+
+;; Each sound as a function of the constant that the edit changes slightly.
+(def sounds
+  [["sine" (fn [k] (x/gain k (x/sine 220)))]
+   ["saw, low-pass" (fn [k] (x/gain k (x/lowpass 900 (x/saw 110))))]
+   ["echo 0.3 s" (fn [k] (x/gain k (x/echo 0.3 0.7 (x/saw 110))))]
+   ["reverb 4 s, wet" (fn [k] (first (x/reverb 4 1 (x/pan 0.5 (x/gain k (x/saw 110))))))]
+   ["slow swell 0.2 Hz" (fn [k] [:* k [:+ 0.6 [:* 0.4 (x/sine 0.2)]] (x/saw 110)])]])
+
+(defn render [expr skip n]
+  (let [p (l/compile-graph {:inputs [] :outputs [expr]})]
+    (s/init! p sr)
+    (when (pos? skip)
+      (cpp/cfaust_test.tic)
+      (s/render p skip 0.0)
+      (println "      warm-up render, including copying to Clojure, ms:" (cpp/cfaust_test.toc)))
+    (let [o (first (s/render p n 0.0))]
+      (s/free! p)
+      (vec o))))
+
+(defn rms [xs] (cpp/std.sqrt (cpp/double (/ (reduce + 0.0 (map * xs xs)) (count xs)))))
+(defn db [r] (* 20.0 (cpp/std.log10 (cpp/double (max r 1.0e-6)))))
+(defn round1 [v] (/ (cpp/std.round (cpp/double (* v 10.0))) 10.0))
+
+(defn levels
+  "Level in dB, against the uninterrupted new version, per 50 ms after a swap."
+  [old fresh reference fade]
+  (mapv (fn [w]
+          (let [from (* w 2400)
+                mixed (mapv (fn [i]
+                              (let [k (min 1.0 (/ (inc i) (double fade)))]
+                                (+ (* k (nth fresh i)) (* (- 1.0 k) (nth old i)))))
+                            (range from (+ from 2400)))]
+            (round1 (db (/ (rms mixed) (max 1.0e-6 (rms (subvec reference from (+ from 2400)))))))))
+        (range 16)))
+
+(defn -main [& _]
+  ;; 3 s is a whole number of periods, which would hide cancellation between the
+  ;; old and new sound. 109 frames more is half a period at 220 Hz, a quarter at 110.
+  (let [before (+ 109 (* 3 sr)) n 38400]
+    (doseq [[label f] sounds]
+      (println label)
+      (let [old (subvec (render (f 0.3) 0 (+ before n)) before)
+            reference (subvec (render (f 0.29) 0 (+ before n)) before)]
+        (doseq [warm [0 9600 48000]]
+          (let [fresh (render (f 0.29) warm n)]
+            (doseq [fade [960 4800 24000]]
+              (let [v (levels old fresh reference fade)]
+                (println "  warm-up" (/ warm 48) "ms, fade" (/ fade 48) "ms: lowest" (reduce min v)
+                         "highest" (reduce max v) "at 0.8 s" (last v)))))))))
+  (println "swap-state done"))

@@ -14,6 +14,7 @@
 | [compiled-code-cache](2026-12-27-compiled-code-cache.md) | Accepted | Keep 32 graphs; reference counts make eviction safe |
 | [defsynth-and-slots](2026-12-27-defsynth-and-slots.md) | Accepted | Named synths in 16 mixer slots; redefining swaps |
 | [polyphony](2026-12-27-polyphony.md) | Accepted | Own voice handling with a note queue, not `mydsp_poly` |
+| [state-across-swaps](2026-12-27-state-across-swaps.md) | Accepted | Restart with a 20 ms fade; no state copying |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is
 tracked in beads (`bd ready`), not here.

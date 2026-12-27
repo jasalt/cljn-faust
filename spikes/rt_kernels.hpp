@@ -85,6 +85,100 @@ namespace rt_probe
                 name, n, runs, ns[runs/2-1], ns[runs*99/100-1], ns[runs*999/1000-1], ns.back(), sum);
   }
 
+  inline void check_alignment()
+  {
+    cfaust::voice v;
+    v.lead.resize(1);
+    v.lead_mix.resize(cfaust::lead_frames);
+    auto prepare = [&](int period) {
+      v.lead_coarse.assign(cfaust::lead_frames / cfaust::coarse, 0.f);
+      for(int i = 0; i < cfaust::lead_frames; ++i)
+      {
+        float const x = float(i % period) - float(period - 1) / 2;
+        v.lead_mix[i] = x;
+        v.lead_coarse[i / cfaust::coarse] += x;
+      }
+    };
+    prepare(64);
+    // Record the existing search, including its boundary limitation: coarse
+    // offset zero wins a tie, and the fine scan cannot look left of zero.
+    for(int phase = 0; phase < 64; ++phase)
+    {
+      v.line_up(v.lead_mix.data() + phase);
+      int const offset = v.lead_pos - cfaust::match_frames;
+      int const expected = phase >= 62 ? 0 : phase;
+      require(offset >= 0 && offset % 64 == expected, "periodic alignment changed");
+      if(phase % 4 == 0) require(offset == phase, "periodic tie did not choose first match");
+    }
+
+    // Alternating signs cancel in every coarse group. Flipping exactly a
+    // quarter of the pairs gives a full-resolution correlation of exactly 0.5.
+    prepare(2);
+    window heard;
+    for(int flipped : { 127, 128, 129 })
+    {
+      for(int i = 0; i < int(heard.size()); ++i)
+        heard[i] = v.lead_mix[i] * (i / 2 < flipped ? -1.f : 1.f);
+      v.line_up(heard.data());
+      require(v.lead_pos == (flipped < 128 ? cfaust::match_frames : 0), "wrong acceptance threshold");
+    }
+  }
+
+  using gain_fn = float (*)(float const *, float *, int, float, float);
+
+  // Reference for the arithmetic only; scope and recorder remain in the engine.
+  inline float gain_clip(float const *in, float *out, int frames, float gain, float step)
+  {
+    for(int i = 0; i < frames; ++i)
+    {
+      gain += step;
+      for(int c = 0; c < 2; ++c)
+        *out++ = std::clamp(*in++ * gain, -1.f, 1.f);
+    }
+    return gain;
+  }
+
+  // Called with an already playing constant stereo graph. Exercise the real
+  // driver-block ramp even when the engine splits the block at 256 frames.
+  inline void check_gain(gain_fn fn)
+  {
+    cfaust::set_gain(0);
+    cfaust::capture(256, 256);
+    float previous = 0;
+    for(int n : { 0, 1, 7, 64, 100, 128, 256, 1000 })
+      for(float target : { 0.5f, 1.f, 2.f, 0.f })
+      {
+        std::vector<float> in(2*n + 2, 17.f), out(2*n + 2, 23.f);
+        for(int i = 0; i < n; ++i) { in[2*i+1] = 2.f; in[2*i+2] = -0.75f; }
+        auto const original = in;
+        cfaust::set_gain(target);
+        cfaust::capture(n, std::max(n, 1));
+        float const step = n ? (target - previous) / n : 0;
+        float const final = fn(in.data()+1, out.data()+1, n, previous, step);
+        require(in == original && out.front() == 23.f && out.back() == 23.f, "buffer corruption");
+        if(n) require(!std::memcmp(out.data()+1, cfaust::eng.captured.data(), 2*n*sizeof(float)), "gain output differs");
+        float expected = previous;
+        for(int i = 0; i < n; ++i) expected += step;
+        require(final == expected, "wrong final gain");
+        if(n) previous = target;
+      }
+  }
+
+  inline void gain_baseline()
+  {
+    gain_fn volatile fn = &gain_clip;
+    check_gain(fn);
+    window in{}, out{};
+    std::uint32_t seed = 42;
+    for(auto &x : in) x = 2 * next(seed);
+    for(int n : { 64, 128, 256 })
+      measure("gain-pointer", n, 100000, [&](int i) {
+        fn(in.data() + (i & 255)*2, out.data(), n, 0.5f, 0.5f/n);
+        return out[i % (n*2)];
+      });
+    std::puts("{:gain :passed}");
+  }
+
   inline void baseline()
   {
     cfaust::flush_denormals const ftz;
@@ -123,6 +217,7 @@ namespace rt_probe
       require(search(i) == cfaust::match_frames + i * cfaust::coarse, "wrong lead offset");
     measure("line-up", cfaust::match_frames, 10000, search);
     require(hash == fingerprint(p, cfaust::lead_frames), "lead changed");
+    check_alignment();
     std::puts("{:baseline :passed}");
   }
 }

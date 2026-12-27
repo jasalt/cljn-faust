@@ -1,8 +1,16 @@
 (ns rt-kernels
   "Offline only: ./dev rt-kernels baseline"
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.lower :as lower]
+            [cljn-faust.session :as session])
   (:include "rt_kernels.hpp"))
 
 (defn -main [mode & _]
   (when-not (= mode "baseline")
     (throw (ex-info "expected baseline" {:mode mode})))
-  (cpp/rt_probe.baseline))
+  (cpp/rt_probe.baseline)
+  (e/set-fade! 0)
+  (let [p (lower/compile-graph {:inputs [] :outputs [2.0 -0.75]})]
+    (try (e/play! 0 p) (finally (session/free! p))))
+  (try (cpp/rt_probe.gain_baseline)
+       (finally (e/silence! 0) (e/capture 256))))

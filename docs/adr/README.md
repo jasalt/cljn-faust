@@ -6,6 +6,7 @@
 | [classic-locale-for-libfaust](2026-12-27-classic-locale-for-libfaust.md) | Accepted | libfaust runs under the classic C++ locale |
 | [backend-roles](2026-12-27-backend-roles.md) | Accepted | LLVM live, interpreter as oracle, C++ for export |
 | [aot-runtimes](2026-12-27-aot-runtimes.md) | Accepted | No `eval` in library code, so static binaries can compile graphs |
+| [boxes-with-named-inputs](2026-12-27-boxes-with-named-inputs.md) | Accepted | Graph data uses names and is lowered to Boxes, not Signals |
 | [compiler-session-and-threading](2026-12-27-compiler-session-and-threading.md) | Proposed | Serialized compiler, no libfaust on the audio thread |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is

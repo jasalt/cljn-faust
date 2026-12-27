@@ -25,7 +25,7 @@ The basic idea works. Spikes in `spikes/` ran inside a ClojureNative JIT process
 One trap: ClojureNative's global C++ locale corrupts Faust's numbers and causes crashes. See the
 [locale ADR](docs/adr/2026-12-27-classic-locale-for-libfaust.md).
 
-Not tested yet: the Signal API, real audio output, hot swap, polyphony and any
+Not tested yet: real audio output, hot swap, polyphony and any
 platform except x86_64 Linux.
 
 ## 2. Architecture
@@ -38,7 +38,7 @@ validate, normalise, hash  ------> cache hit: reuse factory
         |
         v
 compiler session (serialized, classic locale)
-  lower data to Box/Signal  +  imported Faust library boxes
+  lower data to Boxes  +  imported Faust library boxes
         |
         +--> LLVM factory --> instance --> audio engine (compute only)
         +--> interpreter  --> test oracle, possible preview
@@ -60,13 +60,13 @@ Principles:
 |---|---|---|---|
 | G1. Direct `cpp/box*` calls | No glue; proven | 51 of 77 constructor names are overloaded; raw handles escape easily | Use inside the lowering layer |
 | G2. Graph data lowered to Boxes | Safe, cacheable, testable | A layer to maintain | **Main path** |
-| G3. Signal API | Shared inputs are explicit; suits `let`-style code | Recursion and multi-output need care | Spike, then decide per use |
+| G3. Signal API | Shared inputs are explicit; suits `let`-style code | Recursion and multi-output need care | Not used as a front end: imported boxes can't take computed Signals |
 | G4. `DSPToBoxes` import | The whole standard library | Parsing took 26-48 ms; arguments must be wired as inputs | **Use for library parts** |
 | G5. Generated Faust text | Simple, easy to debug | String building; what this project wants to avoid | Debugging and comparison only |
 
 The main semantic trap is that using `(wire)` twice in a Box graph means two inputs, not one
-shared input. G2 needs explicit splitting or named inputs. The Signal spike decides which reads
-better.
+shared input. Graph data therefore uses named inputs, and lowering does the splitting. See the
+[named inputs ADR](docs/adr/2026-12-27-boxes-with-named-inputs.md).
 
 ### Turning it into code
 
@@ -140,10 +140,9 @@ versions and locale. The first numbers are in the
 
 ## 7. Decisions still open
 
-1. Signal API as a second front end, or Boxes only.
-2. How the classic locale is applied safely.
-3. State handling across swaps beyond crossfading.
-4. `mydsp_poly` from Faust, or our own voice handling.
-5. How exports are packaged, and whether they reuse the `../jank-synth` CLAP code.
+1. How the classic locale is applied safely.
+2. State handling across swaps beyond crossfading.
+3. `mydsp_poly` from Faust, or our own voice handling.
+4. How exports are packaged, and whether they reuse the `../jank-synth` CLAP code.
 
 Each becomes an ADR when its task closes.

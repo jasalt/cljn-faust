@@ -1,0 +1,8 @@
+(ns rt-kernels
+  "Offline only: ./dev rt-kernels baseline"
+  (:include "rt_kernels.hpp"))
+
+(defn -main [mode & _]
+  (when-not (= mode "baseline")
+    (throw (ex-info "expected baseline" {:mode mode})))
+  (cpp/rt_probe.baseline))

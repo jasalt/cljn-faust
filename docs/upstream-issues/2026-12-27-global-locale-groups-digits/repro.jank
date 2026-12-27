@@ -1,0 +1,5 @@
+(ns repro)
+(cpp/raw "#include <sstream>
+#include <string>
+inline std::string streamed(int n) { std::ostringstream o; o << n; return o.str(); }")
+(println "C++ stream prints 4096 as" (str (cpp/streamed 4096)))

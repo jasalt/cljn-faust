@@ -1,0 +1,9 @@
+(ns repro)
+(def one (atom 1))
+(def zero (atom 0))
+(println (try
+           (if (= "literal" (str (cpp/getenv "CASE")))
+             (/ 1 0)
+             (/ @one @zero))
+           (catch cpp/std.exception e (str "caught " (cpp/.what e)))
+           (catch cpp/jank.runtime.object_ref e (str "caught " (pr-str e)))))

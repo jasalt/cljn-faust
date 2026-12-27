@@ -30,12 +30,17 @@ Pass `JANK_FLAGS=-O1 ./dev <ns>` before measuring code compiled through `cpp/raw
 
 See [the locale ADR](adr/2026-12-27-classic-locale-for-libfaust.md).
 
-## Dividing by zero can kill the process
+## NaN from arithmetic, and integer division by zero, kill the process
 
-Seen in ClojureNative `5e6b01ef1`: `(/ @n @n)` with `n` holding `0.0` dies with SIGSEGV, and
-`(/ 1 0)` with SIGFPE, both inside a `try`. `(/ 1.0 0.0)` with literals gives `Infinity`. **Do:**
-check divisors in control code, and write `##NaN` or `##Inf` when you need them. Division inside a
-graph (`[:/ a b]`) runs in Faust and isn't affected.
+Seen in ClojureNative `5e6b01ef1` on x86_64, even inside a `try`:
+
+- A NaN made by a calculation dies with SIGSEGV when boxed: `(/ @n @n)` with `n` holding `0.0`,
+  infinity minus infinity, or the square root of -1. `##NaN` itself is fine. **Do:** check
+  `std::isnan` in C++ before returning a value that may be NaN.
+- `(/ 1 0)` dies with SIGFPE. **Do:** check divisors in control code.
+
+Division inside a graph (`[:/ a b]`) runs in Faust and isn't affected. Drafts for upstream are in
+[upstream-issues](upstream-issues/README.md).
 
 ## Faust names the root UI group after the program
 

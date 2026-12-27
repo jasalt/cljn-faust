@@ -1,0 +1,16 @@
+(ns repro)
+(cpp/raw "#include <bit>
+#include <cmath>
+#include <cstdint>
+inline double nan_from(bool sign) { return std::bit_cast<double>(sign ? 0xFFF8000000000000ull : 0x7FF8000000000000ull); }")
+(def zero (atom 0.0))
+(def inf (atom ##Inf))
+(def which (str (cpp/getenv "CASE")))
+(println which "=>"
+         (case which
+           "reader" (str ##NaN)
+           "sign-bit-clear" (str (cpp/nan_from false))
+           "sign-bit-set" (str (cpp/nan_from true))
+           "zero-by-zero" (str (/ @zero @zero))
+           "inf-minus-inf" (str (- @inf @inf))
+           "sqrt" (str (cpp/std.sqrt (cpp/double -1.0)))))

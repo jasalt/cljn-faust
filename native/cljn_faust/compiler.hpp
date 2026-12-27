@@ -209,17 +209,9 @@ namespace cfaust
 
   inline std::atomic<long long> compile_count{ 0 };
 
-  // Compiles to a new processor and returns its id.
-  inline long long compile_box(long long h, bool interpreter)
+  // Take ownership immediately after the factory call, before returning to Clojure.
+  inline long long adopt_factory(llvm_dsp_factory *l, interpreter_dsp_factory *i, std::string const &err)
   {
-    ++compile_count;
-    std::string const name{ root_name };
-    Box const b = box_of(h);
-    std::string err;
-    llvm_dsp_factory *l = nullptr;
-    interpreter_dsp_factory *i = nullptr;
-    if(interpreter) i = createInterpreterDSPFactoryFromBoxes(name, b, 0, nullptr, err);
-    else l = createDSPFactoryFromBoxes(name, b, 0, nullptr, "", err, -1);
     if(!l && !i) throw std::runtime_error(err.empty() ? "Faust compilation failed" : err);
     return add_processor(std::make_shared<processor>(std::make_shared<code>(l, i)));
   }

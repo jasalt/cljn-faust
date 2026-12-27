@@ -3,7 +3,8 @@
 
   Boxes are integer handles, valid only inside the `with-session` that made
   them. Processors are integer ids that live until `free!`."
-  (:include "cljn_faust/compiler.hpp" "faust/dsp/libfaust-box.h"))
+  (:include "cljn_faust/compiler.hpp" "faust/dsp/libfaust-box.h"
+            "faust/dsp/llvm-dsp.h" "faust/dsp/interpreter-dsp.h"))
 
 (defn call-in-session
   "Calls f with the libfaust compiler locked to this thread. Sessions can't be
@@ -76,7 +77,15 @@
   ([box backend]
    (when-not (contains? #{:llvm :interpreter} backend)
      (throw (ex-info (str "unknown backend " backend) {:backend backend})))
-   (cpp/cfaust.compile_box box (= backend :interpreter))))
+   (cpp/.fetch_add cpp/cfaust.compile_count 1)
+   (let [b (cpp/cfaust.box_of box)
+         name (cpp/std.string. cpp/cfaust.root_name)
+         err (cpp/std.string.)]
+     (if (= backend :interpreter)
+       (let [factory (cpp/createInterpreterDSPFactoryFromBoxes name b 0 cpp/nullptr err)]
+         (cpp/cfaust.adopt_factory cpp/nullptr factory err))
+       (let [factory (cpp/createDSPFactoryFromBoxes name b 0 cpp/nullptr (cpp/std.string.) err -1)]
+         (cpp/cfaust.adopt_factory factory cpp/nullptr err))))))
 
 ;; Processors
 

@@ -1,0 +1,143 @@
+(ns cljn-faust.clap-test
+  "Builds plugins, runs them in clap_host.cpp and compares them with the live
+  versions. Runs clap-validator on them if there is one: $CLAP_VALIDATOR, on
+  PATH, or built by ../planet-synth."
+  (:require [clojure.string :as str]
+            [cljn-faust.cache :as cache]
+            [cljn-faust.engine :as e]
+            [cljn-faust.export :refer [write-plugin!]]
+            [cljn-faust.lower :as l]
+            [cljn-faust.session :as s]
+            [cljn-faust.sounds :as x]
+            [cljn-faust.synth :as y :refer [defsynth play-poly! note-on! note-off! stop!]]
+            [example-synths :as ex]))
+
+(cpp/raw "#include <cljn_faust/export_check.hpp>")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception e (str (cpp/.what e)))
+       (catch cpp/jank.runtime.object_ref e (str (ex-message e)))))
+(defn close? [a b] (< (abs (- a b)) 1.0e-3))
+(defn sh [& parts] (cpp/cfaust_test.shell (apply str parts)))
+(defn slurp-file [path] (str (cpp/cfaust_test.slurp path)))
+
+(def dir "target/clap-test/")
+
+(defsynth organ [freq 440 gate [0 0 1] gain [0 0 1] bright [1500 100 8000] level [0.3 0 1]]
+  [:* level gain (x/adsr 0.005 0.05 0.7 0.05 gate) (x/lowpass bright (x/saw freq))])
+;; Output is gate * gain * note / 100 * level, so notes can be read from it
+(defsynth probe [note 0 gate [0 0 1] gain [0 0 1] level [1 0 1]]
+  [:* level gate gain [:/ note 100.0]])
+(defsynth room [amount [0.5 0 1]]
+  [[:* amount (x/lowpass 2000 :left)] (x/echo 0.01 0.4 [:* amount :right])])
+
+(defn build! [synth n opts]
+  (write-plugin! synth (str dir n ".cpp") opts)
+  (zero? (sh "c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -Wall -I \"$CLAP_PREFIX/include\" "
+             dir n ".cpp -o " dir n ".clap")))
+
+(defn run!
+  "Renders a plugin; returns the number of frames, or nil if the host failed."
+  [n frames block & events]
+  (when (zero? (sh dir "host " dir n ".clap " dir n ".wav " frames " " block " " (str/join " " events)
+                   " > " dir n ".txt"))
+    (cpp/cfaust_test.load_wav (str dir n ".wav"))))
+(defn at ([frame] (at 0 frame)) ([channel frame] (cpp/cfaust_test.wav_at channel frame)))
+
+(defn difference
+  "Between the last run and the live compiler with constant input."
+  [synth frames input]
+  (let [p (l/compile-graph (:graph synth))]
+    (s/init! p 48000)
+    (s/render p frames input)
+    (let [d (cpp/cfaust_test.stereo_difference p)]
+      (s/free! p)
+      (println "    largest difference" d)
+      d)))
+
+(defn validate! [n]
+  (let [log (str dir n "-validator.txt")
+        code (sh "v=\"${CLAP_VALIDATOR:-$(command -v clap-validator || echo ../planet-synth/target/tools/clap-validator/target/release/clap-validator)}\"; "
+                 "[ -x \"$v\" ] || exit 77; \"$v\" validate " dir n ".clap > " log " 2>&1")]
+    ;; system() gives the exit code times 256
+    (if (= code (* 77 256))
+      (println "SKIPPED: no clap-validator for" n)
+      (do (println "   " (last (str/split-lines (str/trim (slurp-file log)))))
+          (check (str "clap-validator passes " n ", see " log) (zero? code))))))
+
+(defn -main [& _]
+  (sh "mkdir -p " dir)
+  (check "the test host builds"
+         (zero? (sh "c++ -O1 -std=c++17 -Wall -I \"$CLAP_PREFIX/include\" test/cljn_faust/clap_host.cpp -o " dir "host -ldl")))
+
+  ;; Sounds without notes, and effects
+  (doseq [[n synth] [["bass" ex/bass] ["pad" ex/pad] ["drums" ex/drums]]]
+    (check (str n " builds") (build! synth n {}))
+    (check (str n " matches the live version")
+           (and (run! n 96000 512) (< (difference synth 96000 0.0) 1.0e-3))))
+  (check "an effect builds" (build! room "room" {}))
+  (check "and matches with input" (and (run! "room" 48000 300 "in:0.5") (< (difference room 48000 0.5) 1.0e-3)))
+  (check "it is an effect with an input" (re-find #"feature audio-effect\ninputs 1 outputs 1 notes 0" (slurp-file (str dir "room.txt"))))
+
+  ;; Notes, against the live engine, with the same 256-frame blocks
+  (check "a polyphonic synth builds" (build! organ "organ" {:voices 4}))
+  (e/set-gain! 1.0)
+  (e/set-fade! 1)
+  (play-poly! organ 4)
+  (e/capture 256 256)
+  (note-on! organ 60 0.8)
+  (note-on! organ 67 0.5)
+  (let [a (first (e/capture 12800 256))
+        _ (note-off! organ 60)
+        live (vec (concat a (first (e/capture 12800 256))))]
+    (stop! organ)
+    (check "notes match the live engine"
+           (and (run! "organ" 25600 256 "on:0:60:0.8" "on:0:67:0.5" "off:12800:60")
+                (let [d (reduce max 0.0 (map (fn [i] (abs (- (nth live i) (at i)))) (range 25600)))]
+                  (println "    largest difference" d "loudest" (reduce max live))
+                  (and (> (reduce max live) 0.05) (< d 1.0e-3))))))
+  (let [info (slurp-file (str dir "organ.txt"))]
+    (check "note controls aren't host parameters" (and (re-find #"param bright 1500 100 8000" info) (not (re-find #"param (gate|gain|freq)" info))))
+    (check "it is an instrument" (re-find #"feature instrument\ninputs 0 outputs 1 notes 1" info)))
+
+  ;; Events
+  (check "the probe builds" (build! probe "probe" {:voices 2 :name "My \"probe\"" :id "org.example.probe"}))
+  (check "name and id" (do (run! "probe" 10 10) (re-find #"id org.example.probe\nname My probe\n" (slurp-file (str dir "probe.txt")))))
+  (run! "probe" 2000 1000 "on:100:50:1" "param:300:level:0.5" "off:700:50" "midi:1100:144:40:127" "midi:1200:128:40:0" "midi:1300:144:30:127" "midi:1400:176:123:0")
+  (check "events apply at their exact frame"
+         (every? (fn [[f v]] (close? v (at f)))
+                 [[99 0] [100 0.5] [299 0.5] [300 0.25] [699 0.25] [700 0] [1099 0] [1100 0.2] [1199 0.2] [1200 0]
+                  ;; both voices are still fading out, so this one waits 64 frames
+                  [1363 0] [1364 0.15] [1399 0.15] [1400 0]]))
+  (check "both sides sound" (= (at 0 1100) (at 1 1100)))
+  (run! "probe" 1000 1000 "on:0:10:1" "on:100:20:1" "on:200:40:1")
+  (check "a third note takes the oldest of 2 voices" (and (close? 0.3 (at 150)) (close? 0.6 (at 900))))
+  (run! "probe" 600 600 "on:0:10:1" "on:100:20:1" "on:200:40:1" "param:210:level:0.9" "param:220:level:1")
+  (check "events don't shorten the fade of a stolen note"
+         (and (< (reduce max (map (fn [i] (abs (- (at (inc i)) (at i)))) (range 200 262))) 0.05) (close? 0.6 (at 264))))
+  (run! "probe" 1000 400 "param:0:level:0.25" "state:500" "on:600:80:1")
+  (check "saved state restores parameters" (close? 0.2 (at 700)))
+  (run! "probe" 200 100 "param:0:level:7" "on:0:50:1")
+  (check "values are limited to their range" (close? 0.5 (at 50)))
+
+  (doseq [n ["bass" "pad" "drums" "room" "organ" "probe"]] (validate! n))
+
+  (sh "ldd " dir "organ.clap > " dir "ldd.txt; nm -D --defined-only " dir "organ.clap > " dir "nm.txt; ls -l " dir "*.clap")
+  (let [libs (slurp-file (str dir "ldd.txt"))]
+    (check "needs no Faust, LLVM or ClojureNative" (and (re-find #"libc" libs) (not (re-find #"faust|llvm|LLVM|clang|jank" libs)))))
+  (println (slurp-file (str dir "nm.txt")))
+
+  ;; Errors
+  (check "notes need a gate" (re-find #"gate" (or (error-of #(write-plugin! ex/bass (str dir "bad.cpp") {:voices 4})) "")))
+  (check "a bad voice count" (re-find #"1 to 64" (or (error-of #(write-plugin! organ (str dir "bad.cpp") {:voices 65})) "")))
+  (check "neither writes a file" (= "" (slurp-file (str dir "bad.cpp"))))
+  (check "an unwritable path" (re-find #"can't write" (or (error-of #(write-plugin! ex/bass "/nonexistent/x.cpp")) "")))
+
+  (if (zero? @failures)
+    (println "clap-test passed")
+    (println "clap-test FAILED:" @failures)))

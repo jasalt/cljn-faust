@@ -115,7 +115,8 @@ research, not a promise.
 
 Standalone C++ export, CLAP plugin, and a UI built on `../cljn-qt`.
 **Done when** an exported synth matches the live one offline and runs without ClojureNative, libfaust
-or LLVM.
+or LLVM. Reached for programs and CLAP plugins in our test host; no real plugin host tried yet. The
+UI is still to do.
 
 ## 5. Measurements to keep
 
@@ -145,7 +146,6 @@ than real time. 1000 recompiles while playing gave no xruns, a worst block of 0.
 
 ## 7. Decisions still open
 
-1. Whether the CLAP plugin reuses the `../jank-synth` code. Standalone programs are settled in the
-   [export ADR](docs/adr/2026-12-27-cpp-export.md).
-
-Each becomes an ADR when its task closes.
+None at the moment. The last one was the CLAP plugin: it follows the structure of the `../jank-synth`
+wrapper but shares its note code with our engine ([ADR](docs/adr/2026-12-27-clap-export.md)). New
+questions go here and become ADRs when their tasks close.

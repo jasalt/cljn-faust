@@ -1,176 +1,50 @@
-// Writes a graph as one C++ file that needs only a C++17 compiler: the code
-// Faust generates, the few classes it expects, and a main that renders a WAV.
+// Writes a graph as one C++17 file: a program that renders a WAV, or a CLAP
+// plugin. The file holds the code Faust generates and the text of the files
+// embedded below, so it needs neither Faust nor this project.
 #pragma once
 
 #include <cljn_faust/compiler.hpp>
+#include <cljn_faust/instrument.hpp>
 
 #include <fstream>
+#include <sstream>
 
 namespace cfaust
 {
-  inline char const *const program_head = R"cpp(// Made by cljn-faust. Build: c++ -O2 -std=c++17 <this file> -o synth
-// Run ./synth --info for parameters and the licences of the Faust library code.
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <string>
-#include <vector>
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+  inline constexpr char base_text[] = {
+#embed "export/base.hpp"
+    , 0
+  };
+  inline constexpr char params_text[] = {
+#embed "params.hpp"
+    , 0
+  };
+  inline constexpr char instrument_text[] = {
+#embed "instrument.hpp"
+    , 0
+  };
+  inline constexpr char wav_text[] = {
+#embed "export/wav_main.cpp"
+    , 0
+  };
+  inline constexpr char clap_text[] = {
+#embed "export/clap_main.cpp"
+    , 0
+  };
+#pragma clang diagnostic pop
 
-#define FAUSTFLOAT float
-
-struct Meta
-{
-  virtual ~Meta() = default;
-  virtual void declare(char const *key, char const *value) = 0;
-};
-
-struct UI
-{
-  virtual ~UI() = default;
-  virtual void openTabBox(char const *label) = 0;
-  virtual void openHorizontalBox(char const *label) = 0;
-  virtual void openVerticalBox(char const *label) = 0;
-  virtual void closeBox() = 0;
-  virtual void addButton(char const *label, float *zone) = 0;
-  virtual void addCheckButton(char const *label, float *zone) = 0;
-  virtual void addVerticalSlider(char const *label, float *zone, float init, float lo, float hi, float step) = 0;
-  virtual void addHorizontalSlider(char const *label, float *zone, float init, float lo, float hi, float step) = 0;
-  virtual void addNumEntry(char const *label, float *zone, float init, float lo, float hi, float step) = 0;
-  virtual void addHorizontalBargraph(char const *, float *, float, float) {}
-  virtual void addVerticalBargraph(char const *, float *, float, float) {}
-  virtual void declare(float *, char const *, char const *) {}
-};
-
-struct dsp
-{
-  virtual ~dsp() = default;
-};
-
-)cpp";
-
-  inline char const *const program_tail = R"cpp(
-
-struct param
-{
-  std::string label, path;
-  float *zone;
-  float init, lo, hi;
-};
-
-struct params_ui : UI
-{
-  std::vector<param> params;
-  std::vector<std::string> groups;
-
-  void add(char const *label, float *zone, float init, float lo, float hi)
+  // The text of a header, without what refers to files the export doesn't have.
+  inline std::string part(char const *text)
   {
-    std::string path;
-    for(size_t i = 0; i < groups.size(); ++i)
-      if(i > 0 || groups[i] != "cljn_faust") path += groups[i] + "/";
-    params.push_back({ label, path + label, zone, init, lo, hi });
+    std::istringstream in{ text };
+    std::string out, line;
+    while(std::getline(in, line))
+      if(line != "#pragma once" && line.rfind("#include <faust/", 0) != 0 && line.rfind("#include <cljn_faust/", 0) != 0)
+        out += line + "\n";
+    return out + "\n";
   }
-  void openTabBox(char const *l) override { groups.push_back(l); }
-  void openHorizontalBox(char const *l) override { groups.push_back(l); }
-  void openVerticalBox(char const *l) override { groups.push_back(l); }
-  void closeBox() override { groups.pop_back(); }
-  void addButton(char const *l, float *z) override { add(l, z, 0, 0, 1); }
-  void addCheckButton(char const *l, float *z) override { add(l, z, 0, 0, 1); }
-  void addVerticalSlider(char const *l, float *z, float i, float a, float b, float) override { add(l, z, i, a, b); }
-  void addHorizontalSlider(char const *l, float *z, float i, float a, float b, float) override { add(l, z, i, a, b); }
-  void addNumEntry(char const *l, float *z, float i, float a, float b, float) override { add(l, z, i, a, b); }
-};
-
-struct licences : Meta
-{
-  void declare(char const *key, char const *value) override
-  {
-    std::string const k{ key };
-    if(k.find("licen") != std::string::npos || k.find("copyright") != std::string::npos)
-      std::cout << "  " << k << ": " << value << "\n";
-  }
-};
-
-static void put(std::ostream &o, uint32_t v, int bytes)
-{
-  for(int i = 0; i < bytes; ++i) o.put(char((v >> (8 * i)) & 255));
-}
-
-static int fail(std::string const &message)
-{
-  std::cerr << message << "\n";
-  return 2;
-}
-
-int main(int argc, char **argv)
-{
-  constexpr int rate = 48000, block = 256;
-  mydsp synth;
-  synth.init(rate);
-  params_ui ui;
-  synth.buildUserInterface(&ui);
-
-  if(argc == 2 && std::string(argv[1]) == "--info")
-  {
-    std::cout << "parameters: name, start, lowest, highest\n";
-    for(auto const &p : ui.params) std::cout << "  " << p.path << " " << p.init << " " << p.lo << " " << p.hi << "\n";
-    std::cout << "licences and copyright\n";
-    licences l;
-    synth.metadata(&l);
-    return 0;
-  }
-  if(argc < 3) return fail(std::string("usage: ") + argv[0] + " out.wav seconds [name=value ...]\n       " + argv[0] + " --info");
-
-  char *end = nullptr;
-  double const seconds = std::strtod(argv[2], &end);
-  if(*end || !(seconds > 0 && seconds <= 3600)) return fail("seconds must be a number up to 3600");
-  for(int i = 3; i < argc; ++i)
-  {
-    std::string const arg{ argv[i] };
-    auto const eq = arg.rfind('=');
-    if(eq == std::string::npos) return fail("not name=value: " + arg);
-    std::string const name = arg.substr(0, eq), text = arg.substr(eq + 1);
-    float const v = std::strtof(text.c_str(), &end);
-    if(text.empty() || *end || !std::isfinite(v)) return fail("not a number: " + arg);
-    std::vector<param *> found;
-    for(auto &p : ui.params) if(p.path == name) found.push_back(&p);
-    if(found.empty())
-      for(auto &p : ui.params) if(p.label == name) found.push_back(&p);
-    if(found.empty()) return fail("no parameter named " + name + "; see --info");
-    for(auto *p : found)
-      if(p->path != found[0]->path) return fail("ambiguous parameter " + name + "; see --info");
-    for(auto *p : found) *p->zone = std::clamp(v, p->lo, p->hi);
-  }
-
-  int const channels = synth.getNumOutputs();
-  uint32_t const frames = uint32_t(seconds * rate);
-  uint64_t const size = uint64_t(frames) * channels * 4;
-  if(size > 4000000000ull) return fail("too long for a WAV file");
-  std::ofstream o{ argv[1], std::ios::binary };
-  o << "RIFF"; put(o, uint32_t(36 + size), 4); o << "WAVEfmt ";
-  put(o, 16, 4); put(o, 3, 2); put(o, channels, 2); put(o, rate, 4);
-  put(o, uint32_t(rate) * channels * 4, 4); put(o, channels * 4, 2); put(o, 32, 2);
-  o << "data"; put(o, uint32_t(size), 4);
-
-  std::vector<std::vector<float>> in(synth.getNumInputs(), std::vector<float>(block)), out(channels, std::vector<float>(block));
-  std::vector<float *> ip, op;
-  for(auto &v : in) ip.push_back(v.data());
-  for(auto &v : out) op.push_back(v.data());
-  std::vector<float> both(size_t(block) * channels);
-  for(uint32_t at = 0; at < frames; at += block)
-  {
-    int const n = int(std::min<uint32_t>(block, frames - at));
-    synth.compute(n, ip.data(), op.data());
-    for(int i = 0; i < n; ++i)
-      for(int c = 0; c < channels; ++c) both[size_t(i) * channels + c] = out[c][i];
-    o.write(reinterpret_cast<char const *>(both.data()), std::streamsize(n) * channels * 4);
-  }
-  o.close();
-  return o ? 0 : fail(std::string("can't write ") + argv[1]);
-}
-)cpp";
 
   // The C++ class of a box. libfaust can return an error message as if it were
   // source, with the error string empty, so check the type first and the result
@@ -186,12 +60,58 @@ int main(int argc, char **argv)
     return src;
   }
 
-  inline void write_program(long long h, std::string const &path)
+  inline void write_text(std::string const &path, std::string const &text)
   {
-    std::string const src = box_source(h);
     std::ofstream o{ path };
-    o << program_head << src << program_tail;
+    o << text;
     o.close();
     if(!o) throw std::runtime_error("can't write " + path);
+  }
+
+  inline void write_program(long long h, std::string const &path)
+  {
+    write_text(path,
+               "// Made by cljn-faust. Build: c++ -O2 -std=c++17 <this file> -o synth\n"
+               "// Run ./synth --info for parameters and the licences of the Faust library code.\n"
+                 + part(base_text) + part(params_text) + box_source(h) + "\n" + part(wav_text));
+  }
+
+  inline std::string quoted(std::string const &s)
+  {
+    std::string r = "\"";
+    for(char const c : s)
+      if(static_cast<unsigned char>(c) >= 32 && c != '"' && c != '\\') r += c;
+    return r + "\"";
+  }
+
+  inline void write_plugin(long long h, std::string const &path, std::string const &name, std::string const &id, int notes)
+  {
+    if(notes < 0 || notes > 64) throw std::runtime_error("0 to 64 notes can sound at once");
+    std::string const src = box_source(h);
+    // Try the sound here, so that a missing gate is an error now, not in a host.
+    long long const trial = compile_box(h, true);
+    bool effect = false;
+    try
+    {
+      auto const p = get_processor(trial);
+      instrument const i{ [&] { return p->owner->instantiate(); }, 48000, notes };
+      effect = notes == 0 && !i.in.empty();
+    }
+    catch(...)
+    {
+      free_processor(trial);
+      throw;
+    }
+    free_processor(trial);
+    write_text(path,
+               "// Made by cljn-faust. Needs the CLAP headers, https://github.com/free-audio/clap. Build:\n"
+               "// c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -I clap/include <this file> -o synth.clap\n"
+               "// Licences of the Faust library code are in the declare(...) lines below.\n"
+                 + part(base_text) + part(params_text) + part(instrument_text) + src
+                 + "\nstatic constexpr char const *plugin_name = " + quoted(name) + ";\n"
+                 + "static constexpr char const *plugin_id = " + quoted(id) + ";\n"
+                 + "static constexpr int note_count = " + std::to_string(notes) + ";\n"
+                 + "static constexpr bool plugin_is_effect = " + (effect ? "true" : "false") + ";\n\n"
+                 + part(clap_text));
   }
 }

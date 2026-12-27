@@ -29,6 +29,8 @@
             # Not in `packages`: the scripts pass these paths explicitly.
             FAUST_PREFIX = "${pkgs.faust}";
             PORTAUDIO_PREFIX = "${pkgs.portaudio}";
+            # Headers for building exported plugins.
+            CLAP_PREFIX = "${pkgs.clap}";
             FAUST_LIBRARIES = "${pkgs.faust}/share/faust";
           };
         });

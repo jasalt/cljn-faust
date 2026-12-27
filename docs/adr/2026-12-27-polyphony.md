@@ -39,7 +39,7 @@ took 0.48 ms of 5.3 ms.
 ## Consequences
 
 - Notes start at block boundaries, so timing jitters by up to one block. Sample-accurate events
-  would need split blocks; CLAP export should decide this.
+  would need split blocks, as [exported plugins](2026-12-27-clap-export.md) do.
 - An echo or reverb inside the sound runs once per note, and a gap over 0.1 s between echoes ends
   the note early. Shared effects need a separate stage.
 - No pitch bend, per-note pressure, MIDI input or MIDI channels.

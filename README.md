@@ -62,12 +62,22 @@ whole [Faust standard library](https://faustlibraries.grame.fr).
 To keep a sound as a program that needs neither ClojureNative nor Faust:
 
 ```clojure
-(require '[cljn-faust.export :refer [write-program!]])
+(require '[cljn-faust.export :refer [write-program! write-plugin!]])
 (write-program! bass "bass.cpp")
 ```
 
 Then `c++ -O2 -std=c++17 bass.cpp -o bass && ./bass out.wav 5 cutoff=2000`. `./bass --info` lists
 parameters and the licences of the Faust library code in it.
+
+`write-plugin!` makes a CLAP plugin instead. With `:voices` it plays notes, as `play-poly!` does:
+
+```clojure
+(write-plugin! keys "keys.cpp" {:voices 8})
+```
+
+```sh
+c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -I $CLAP_PREFIX/include keys.cpp -o keys.clap
+```
 
 ## Working on it
 

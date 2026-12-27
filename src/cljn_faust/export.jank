@@ -1,6 +1,8 @@
 (ns cljn-faust.export
-  "Synths as C++ programs that need neither ClojureNative nor Faust."
-  (:require [cljn-faust.graph :as graph]
+  "Synths as C++ programs and CLAP plugins that need neither ClojureNative nor
+  Faust."
+  (:require [clojure.string :as str]
+            [cljn-faust.graph :as graph]
             [cljn-faust.lower :as lower]
             [cljn-faust.session :as session]))
 
@@ -19,3 +21,27 @@
     (session/with-session
       (cpp/cfaust.write_program (lower/lower-graph g) path))
     path))
+
+(defn write-plugin!
+  "Writes a synth, or a graph, as the C++17 source of a CLAP plugin and returns
+  the path. It needs the CLAP headers to build:
+    c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden \\
+      -I $CLAP_PREFIX/include bass.cpp -o bass.clap
+  Options:
+    :voices  1 to 64 plays notes, as play-poly! does. Without it the sound always
+             runs, and is an effect if it uses its inputs.
+    :name    shown by the host; by default the synth's name.
+    :id      what the host saves in projects, so keep it the same between
+             versions; by default made from the name.
+  Check the licences in the declare lines of the file before you share it."
+  ([synth path] (write-plugin! synth path {}))
+  ([synth path {:keys [voices name id]}]
+   (let [g (graph/check (or (:graph synth) synth))
+         full (or (:name synth) "synth")
+         name (or name (last (str/split full #"/")))
+         id (or id (str "cljn-faust." (str/replace (or (:name synth) name) #"[^A-Za-z0-9]+" ".")))]
+     (when-not (or (nil? voices) (and (integer? voices) (<= 1 voices 64)))
+       (throw (ex-info "1 to 64 notes can sound at once" {:voices voices})))
+     (session/with-session
+       (cpp/cfaust.write_plugin (lower/lower-graph g) path name id (or voices 0)))
+     path)))

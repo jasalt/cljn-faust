@@ -9,6 +9,7 @@
     [:feedback :y body]           body, where :y is its own previous sample
     [:slider name init lo hi step]  a live parameter; [:button name] is 0 or 1
     [:faust \"fi.lowpass(2)\" a ...] a one-output Faust expression applied to a ...
+    [:out k [:faust ...]]         output k (from 0) of a multi-output expression
 
   A graph is {:inputs [:l :r] :outputs [expr ...]}. A name used twice is the
   same signal twice, unlike two wires in a Faust box.")
@@ -89,6 +90,15 @@
         (do (check-args expr 1 nil path)
             (when-not (string? (nth expr 1)) (fail "Faust code must be a string" (conj path 1) (nth expr 1)))
             (check-from seen expr 2 scope path))
+
+        (= op :out)
+        (do (check-args expr 2 2 path)
+            (let [k (nth expr 1) call (nth expr 2)]
+              (when-not (and (integer? k) (>= k 0))
+                (fail "output number must be a non-negative integer" (conj path 1) k))
+              (when-not (and (vector? call) (= :faust (first call)))
+                (fail ":out needs a [:faust ...] expression" (conj path 2) call))
+              (check-expr seen call scope (conj path 2))))
 
         :else (fail "unknown operator" path expr)))
     :else (fail "not an expression" path expr)))

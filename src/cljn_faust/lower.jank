@@ -46,16 +46,25 @@
     (source box (count scope))
     (s/seq-box (fan-out (mapv #(lower env % scope) args) (count scope)) box)))
 
-(defn lower-faust [env expr scope]
-  (let [code (nth expr 1)
-        args (subvec expr 2)
-        box (imported env code)]
-    (when-not (and (= (count args) (s/inputs box)) (= 1 (s/outputs box)))
-      (throw (ex-info (str "Faust expression " (pr-str code) " has " (s/inputs box) " inputs and "
-                           (s/outputs box) " outputs, but is used with " (count args)
-                           " arguments and 1 output")
-                      {:type :graph-error :expr expr})))
-    (lower-call env box args scope)))
+(defn faust-error [message expr]
+  (throw (ex-info (str "Faust expression " (pr-str (nth expr 1)) " " message)
+                  {:type :graph-error :expr expr})))
+
+(defn lower-faust
+  "Output k of a [:faust ...] expression; k is nil when it must have just one."
+  [env expr k scope]
+  (let [args (subvec expr 2)
+        box (imported env (nth expr 1))
+        ins (s/inputs box)
+        outs (s/outputs box)]
+    (when-not (= (count args) ins)
+      (faust-error (str "takes " ins " arguments, got " (count args)) expr))
+    (cond
+      (and (nil? k) (not= 1 outs))
+      (faust-error (str "has " outs " outputs; pick one with [:out k ...]") expr)
+      (and k (>= k outs))
+      (faust-error (str "has " outs " outputs, so there is no output " k) expr))
+    (lower-call env (if (= 1 outs) box (s/seq-box box (only k outs))) args scope)))
 
 (defn lower-new [env expr scope]
   (cond
@@ -93,7 +102,10 @@
         (= op :button)
         (source (imported env (str "button(" (pr-str (nth expr 1)) ")")) (count scope))
 
-        :else (lower-faust env expr scope)))))
+        (= op :out)
+        (lower-faust env (nth expr 2) (nth expr 1) scope)
+
+        :else (lower-faust env expr nil scope)))))
 
 (defn lower
   "The box of expr. Equal expressions in the same scope share one box."

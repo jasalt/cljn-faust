@@ -58,6 +58,8 @@
            ["feedback name is local" (mono [:+ [:feedback :y [:* :y 0.5]] :y]) [:outputs 0 2]]
            ["negative delay" (mono [:delay :x -1]) [:outputs 0 2]]
            ["slider out of range" (mono [:slider "a" 5 0 1 0.1]) [:outputs 0]]
+           ["negative output number" (mono [:out -1 [:faust "_,_" :x :x]]) [:outputs 0 1]]
+           [":out of something else" (mono [:out 0 [:+ :x :x]]) [:outputs 0 2]]
            ["duplicate input" {:inputs [:x :x] :outputs [:x]} [:inputs]]
            ["no outputs" {:inputs [:x] :outputs []} [:outputs]]]]
     (let [e (error-of #(g/check graph))]
@@ -109,6 +111,30 @@
                 (close? (peak :llvm 1.0) (peak :interpreter 1.0)))))
   (check "library arity error names the expression"
          (re-find #"fi.lowpass" (str (:message (error-of #(l/compile-graph (mono [:faust "fi.lowpass(2)" :x])))))))
+
+  ;; Several outputs
+  (check ":out picks an output"
+         (every? true? (map close? [0.6 0.3]
+                            (let [f [:faust "_,*(2)" :x :x]] (mapv last (out {:inputs [:x] :outputs [[:out 1 f] [:out 0 f]]} :llvm 2 0.3))))))
+  (check ":out errors"
+         (and (re-find #"2 outputs; pick" (str (:message (error-of #(l/compile-graph (mono [:faust "_,_" :x :x]))))))
+              (re-find #"no output 2" (str (:message (error-of #(l/compile-graph (mono [:out 2 [:faust "_,_" :x :x]]))))))))
+  (let [saw [:* 0.2 [:faust "os.sawtooth" 110]]
+        reverb [:faust "dm.zita_light" saw [:* 0.5 saw]]
+        time-ms (fn [outs]
+                  (let [p (l/compile-graph {:inputs [] :outputs outs})]
+                    (s/init! p 48000)
+                    (s/render p 480 0.0)
+                    (cpp/cfaust_test.tic)
+                    (cpp/cfaust.render p 480000 0.0)
+                    (let [ms (cpp/cfaust_test.toc)] (s/free! p) ms)))
+        both [[:out 0 reverb] [:out 1 reverb]]
+        one (time-ms [[:out 0 reverb]])
+        two (time-ms both)
+        [left right] (out {:inputs [] :outputs both} :llvm 4800 0.0)]
+    (check "stereo reverb: backends agree, sides differ" (and (agree? {:inputs [] :outputs both}) (not= left right)))
+    (println "reverb render ms, one output:" one "both:" two)
+    (check "both outputs share one reverb" (< two (* 1.6 one))))
 
   ;; Sharing: 2^depth paths, depth distinct expressions
   (doseq [depth [8 18]]

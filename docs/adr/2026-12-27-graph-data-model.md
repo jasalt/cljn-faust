@@ -2,7 +2,7 @@
 
 - Date: 2026-12-27
 - Status: Accepted
-- Beads: cljn-faust-s8o.5, cljn-faust-s8o.6, cljn-faust-s8o.7
+- Beads: cljn-faust-s8o.5, cljn-faust-s8o.6, cljn-faust-s8o.7, cljn-faust-s8o.8
 
 ## Decision
 
@@ -12,7 +12,7 @@ full list is in `src/cljn_faust/graph.jank`.
 
 - Graphs are checked before anything native runs. Errors carry the path to the bad expression.
 - There are no seq, par, split, merge or route operators: names and nesting express the wiring.
-  `[:faust ...]` accepts any Faust expression with one output.
+  `[:faust ...]` accepts any Faust expression.
 - The cache key is the data itself, not printed text, because ClojureNative prints `:/` as `:`.
   `1` and `1.0` give different keys, since Faust treats them differently.
 - Equal expressions in the same scope share one Box, and are checked only once.
@@ -21,7 +21,7 @@ full list is in `src/cljn_faust/graph.jank`.
 
 `graph-test` runs every operator through the LLVM and interpreter backends, compares the two, and
 checks the values against known results, except `:<=`, where only agreement is checked. It also
-covers nested feedback, shadowing and eight kinds of invalid graph. An expression nested 18 deep
+covers nested feedback, shadowing and ten kinds of invalid graph. An expression nested 18 deep
 with 2^18 paths compiled in about 150 ms.
 
 Library import cost, one run in the VM: about 50 ms for the first import in a process, then 0.4 to
@@ -35,4 +35,5 @@ a warm three-import synth lowers in about 19 ms and compiles in about 40 ms in t
 - Faust drops trailing inputs that no output uses, so a processor can have fewer inputs than its
   graph. The engine must use the processor's count.
 - `[:faust ...]` arity is only known when compiling, so that error comes later than the others.
-- Multi-output Faust expressions (stereo reverbs, for example) aren't supported yet.
+- `[:out k [:faust ...]]` picks one output of a multi-output expression, such as a stereo reverb.
+  Using several outputs of equal expressions runs it only once; `graph-test` checks this by timing.

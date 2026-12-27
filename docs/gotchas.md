@@ -76,3 +76,15 @@ Qt just failed normally, so the cause is unknown. To be safe when changing inclu
 still be compiling while the main thread shuts LLVM down, which segfaults. Opening the window,
 closing it and exiting crashed 10 of 10 times; since `ui/close!` waits for `qt/running?` to become
 false, 0 of 10. Any future still running at exit may have the same problem; we haven't tested that.
+
+## No sound, and ALSA can't open `libasound_module_pcm_pipewire.so`
+
+Nix's ALSA looks for plugins only in its own package, but the default device on Fedora and most
+other desktops needs PipeWire's plugin. The dev shell sets `ALSA_PLUGIN_DIR` to the one from
+nixpkgs; leave and re-enter a shell that was opened before that was added. Checked in the VM
+against a PipeWire server with a virtual output: without the variable the device couldn't be
+opened, with it the examples were recorded from that output. Not yet confirmed on a sound card.
+
+The other messages at start (`Unknown PCM cards.pcm.rear`, `unable to open slave`, `jack server is
+not running`) come from PortAudio trying every device. Similar ones appeared in the VM when sound
+worked.

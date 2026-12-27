@@ -38,6 +38,8 @@ deadline. Offline tests check that fades have no jumps, and that no compiled cod
 ## Not tested
 
 - Real audio hardware (cljn-faust-p3b.5). In the VM, PortAudio finds no device and `start-audio!`
-  throws a normal error. ALSA there also failed to load its PipeWire plugin from the Nix store,
-  which may matter on the host too.
+  throws a normal error. ALSA also failed to load its PipeWire plugin from the Nix store, in the VM
+  and on the host, so the dev shell now sets `ALSA_PLUGIN_DIR` (cljn-faust-p3b.6). With it,
+  PortAudio played through a PipeWire server with a virtual output in the VM: `cljn-faust.listen`
+  had 0 xruns over 105 swaps, counting only blocks that took too long to render.
 - Heavy synths, other block sizes in real time, and aarch64.

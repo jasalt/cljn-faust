@@ -32,6 +32,9 @@
             # Headers for building exported plugins.
             CLAP_PREFIX = "${pkgs.clap}";
             FAUST_LIBRARIES = "${pkgs.faust}/share/faust";
+            # Nix's ALSA looks for plugins only in its own package, but the default
+            # device of most desktops needs PipeWire's.
+            ALSA_PLUGIN_DIR = "${pkgs.pipewire}/lib/alsa-lib";
           } // extra);
         in
         {

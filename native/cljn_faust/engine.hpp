@@ -13,6 +13,7 @@
 
 #include <cljn_faust/compiler.hpp>
 #include <cljn_faust/instrument.hpp>
+#include <cljn_faust/recorder.hpp>
 
 #include <portaudio.h>
 
@@ -357,6 +358,7 @@ namespace cfaust
           for(int c = 0; c < 2; ++c) *o++ = std::clamp(mix[i * 2 + c] * g, -1.0f, 1.0f);
           scope[(head + unsigned(i)) % scope_size].store((o[-2] + o[-1]) * 0.5f, std::memory_order_relaxed);
         }
+        tape.push(o - m * 2, m);
         head += unsigned(m);
         scope_head.store(head, std::memory_order_release);
         beat += m * per_frame;
@@ -403,6 +405,7 @@ namespace cfaust
       if(driver != driver_kind::none) throw std::runtime_error("audio is already running");
       if(new_sr <= 0) throw std::runtime_error("sample rate must be positive");
       if(new_sr == sr) return;
+      if(tape.on) throw std::runtime_error("the sample rate can't change while recording");
       sr = new_sr;
       for(slot &s : slots)
         for(voice *v : { s.current, s.fading, s.pending.load() })
@@ -691,6 +694,27 @@ namespace cfaust
       eng.render(eng.captured.data() + size_t(off) * 2, std::min(block, frames - off));
     eng.collect_locked();
   }
+  // ---- recording ---------------------------------------------------------------
+
+  inline void start_recording(std::string const &path)
+  {
+    std::lock_guard<std::mutex> const r{ tape.control };
+    std::lock_guard<std::mutex> const l{ eng.control };
+    tape.start(path, eng.sr);
+  }
+  // Waits until the file is complete. Returns the frames written.
+  inline long long stop_recording()
+  {
+    std::lock_guard<std::mutex> const r{ tape.control };
+    if(!tape.writer.joinable()) throw std::runtime_error("not recording");
+    tape.finish_writer();
+    if(tape.failed) throw std::runtime_error("writing " + tape.path + " failed; is the disk full?");
+    return static_cast<long long>(tape.bytes / 8);
+  }
+  inline std::string recording_path() { std::lock_guard<std::mutex> const r{ tape.control }; return tape.path; }
+  inline int recording_rate() { std::lock_guard<std::mutex> const r{ tape.control }; return tape.rate; }
+  inline long long recording_dropped() { return tape.dropped.load(); }
+
   // The latest n samples of the output, oldest first. Never waits for audio.
   using samples = std::vector<float>;
   inline samples scope(int n)

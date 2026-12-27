@@ -20,6 +20,7 @@
 | [clap-export](2026-12-27-clap-export.md) | Accepted | `write-plugin!` writes a CLAP plugin that shares the engine's note code |
 | [live-ui](2026-12-27-live-ui.md) | Accepted | A cljn-qt window polls the engine; Qt only in the `ui` shell |
 | [note-loops](2026-12-27-note-loops.md) | Accepted | One note loop per synth, timed by the audio thread |
+| [recording](2026-12-27-recording.md) | Accepted | Output goes through a ring to a writer thread; drops are counted |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is
 tracked in beads (`bd ready`), not here.

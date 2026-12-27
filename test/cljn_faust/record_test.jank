@@ -1,0 +1,100 @@
+(ns cljn-faust.record-test
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.synth :as y :refer [defsynth play! stop! record! stop-recording!]]))
+
+(cpp/raw "#include <cljn_faust/engine.hpp>
+#include <cljn_faust/export_check.hpp>
+#include <cljn_faust/timer.hpp>
+#include <filesystem>
+namespace cfaust_test
+{
+  // Frames that don't follow the one before by exactly 1/2^24, after the first
+  // nonzero one: a counting signal without gaps gives 0.
+  inline int gaps()
+  {
+    int n = 0;
+    for(size_t i = 2; i < wav.size(); i += 2)
+      if(wav[i - 2] > 0 && wav[i] - wav[i - 2] != 1.0f / 16777216.0f) ++n;
+    return n;
+  }
+  inline int header_int(std::string const &path, int at)
+  {
+    std::uint32_t v;
+    std::memcpy(&v, slurp(path).substr(size_t(at), 4).data(), 4);
+    return int(v);
+  }
+  inline void make_dir(std::string const &d) { std::filesystem::create_directories(d); }
+  inline void remove_file(std::string const &p) { std::filesystem::remove(p); }
+}")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn error-of [f]
+  (try (f) nil (catch cpp/std.exception x (str (cpp/.what x)))))
+
+(def file "target/record-test/out.wav")
+(defsynth counter [] [:/ [:faust "ba.time"] 16777216.0])
+(defsynth sides [] [0.25 -0.5])
+
+(defn -main [& _]
+  (cpp/cfaust_test.make_dir "target/record-test")
+  (e/set-gain! 1.0)
+  (e/set-fade! 0)
+  (e/capture 512)
+
+  (play! sides)
+  (record! file)
+  (e/capture 1000 256)
+  (let [r (stop-recording!)]
+    (check "reports what it wrote" (= [file 1000 0] [(:path r) (:frames r) (:dropped-frames r)])))
+  (check "the file holds these frames" (= 1000 (cpp/cfaust_test.load_wav file)))
+  (check "left and right" (= [0.25 -0.5] [(cpp/cfaust_test.wav_at 0 999) (cpp/cfaust_test.wav_at 1 999)]))
+  (check "header: rate and data size" (= [48000 8000 8036] (mapv (fn [at] (cpp/cfaust_test.header_int file at)) [24 40 4])))
+  (stop! sides)
+  (e/capture 512)
+
+  (record! file)
+  (check "one recording at a time" (re-find #"already recording" (or (error-of #(record! "target/record-test/b.wav")) "")))
+  (check "the sample rate stays" (re-find #"while recording" (or (error-of #(e/start-audio! :null 44100 256)) "")))
+  (e/capture 100)
+  (check "a new recording has nothing of the last" (= 100 (:frames (stop-recording!))))
+  (check "stopping twice is an error" (error-of stop-recording!))
+  (check "a path that can't be written is an error" (re-find #"can't write" (or (error-of #(record! "target/none/x.wav")) "")))
+
+  ;; Real time, while the synth keeps the engine busy
+  (play! counter)
+  (record! file)
+  (e/reset-stats!)
+  (e/start-audio! :null)
+  (cpp/cfaust_test.sleep_ms 3000)
+  (e/stop-audio!)
+  (let [scope (e/scope 4096)
+        r (stop-recording!)
+        n (cpp/cfaust_test.load_wav file)
+        st (e/stats)]
+    (println "   " (pr-str r) (pr-str st))
+    (check "every block is there" (= n (:frames r) (* 256 (:blocks st))))
+    (check "none dropped, no gaps" (= [0 0] [(:dropped-frames r) (cpp/cfaust_test.gaps)]))
+    (check "the end equals the scope's copy of the output"
+           (= scope (mapv (fn [i] (cpp/cfaust_test.wav_at 0 (+ (- n 4096) i))) (range 4096))))
+    (check "no xruns" (zero? (:xruns st))))
+
+  ;; Far faster than the writer empties the ring
+  (record! file)
+  (cpp/cfaust.capture 2000000 256)
+  (let [r (stop-recording!)]
+    (println "   " (pr-str r))
+    (check "drops are counted: written and dropped make the whole"
+           (and (pos? (:dropped-frames r)) (= 2000000 (+ (:frames r) (:dropped-frames r)))))
+    (check "and the file matches the count" (= (:frames r) (cpp/cfaust_test.load_wav file))))
+  (check "a full disk is an error, not silence"
+         (do (record! "/dev/full") (e/capture 48000)
+             (re-find #"disk full" (or (error-of stop-recording!) ""))))
+  (stop!)
+  (cpp/cfaust_test.remove_file file)
+
+  (if (zero? @failures)
+    (println "record-test passed")
+    (println "record-test FAILED:" @failures)))

@@ -121,7 +121,8 @@ UI works offscreen ([ADR](docs/adr/2026-12-27-live-ui.md)); nobody has used it o
 ### Phase 5: Playing music
 
 `ideation.md` asks for musical structures and an Overtone-like environment. Loops of notes as data,
-timed by the audio thread ([ADR](docs/adr/2026-12-27-note-loops.md)), and recording to a file.
+timed by the audio thread ([ADR](docs/adr/2026-12-27-note-loops.md)), and recording to a file
+([ADR](docs/adr/2026-12-27-recording.md)). Both work on the null driver.
 MIDI input is left out until someone can test it with a keyboard.
 **Done when** loops play in time, can be replaced while they sound, and a session can be kept as a
 file.

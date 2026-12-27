@@ -121,6 +121,23 @@
     (loop [i 0 r (transient [])]
       (if (= i n) (persistent! r) (recur (inc i) (conj! r (cpp/cfaust.sample_at s i)))))))
 
+(defn record!
+  "Starts writing the output to a stereo WAV file of 32-bit floats, replacing
+  the file if it exists."
+  [path]
+  (cpp/cfaust.start_recording path)
+  path)
+
+(defn stop-recording!
+  "Finishes the file. :dropped-frames counts output that is missing from it
+  because the disk was too slow, or the file had reached 4 GB (about 2.9 hours)."
+  []
+  (let [frames (cpp/cfaust.stop_recording)]
+    {:path (cpp/cfaust.recording_path)
+     :frames frames
+     :seconds (/ (double frames) (cpp/cfaust.recording_rate))
+     :dropped-frames (cpp/cfaust.recording_dropped)}))
+
 (defn collect!
   "Frees replaced voices; returns how many. `play!` does this too."
   []

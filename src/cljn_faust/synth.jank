@@ -195,3 +195,5 @@
 
 (def start-audio! engine/start-audio!)
 (def stop-audio! engine/stop-audio!)
+(def record! engine/record!)
+(def stop-recording! engine/stop-recording!)

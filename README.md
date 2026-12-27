@@ -70,6 +70,14 @@ An effect can be a synth of its own, shared by others. Its echoes go on while yo
 `src/cljn_faust/graph.jank` lists the expressions underneath. `[:faust "..." args]` reaches the
 whole [Faust standard library](https://faustlibraries.grame.fr).
 
+To keep what you play, as a stereo WAV file:
+
+```clojure
+(require '[cljn-faust.synth :refer [record! stop-recording!]])
+(record! "take1.wav")
+(stop-recording!)       ; {:path "take1.wav" :frames ... :seconds ... :dropped-frames 0}
+```
+
 To keep a sound as a program that needs neither ClojureNative nor Faust:
 
 ```clojure

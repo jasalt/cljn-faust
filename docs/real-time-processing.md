@@ -1,6 +1,6 @@
 # Can ClojureNative run part of the audio callback?
 
-Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **Offline C++ baseline in progress; no ClojureNative candidate tested yet.**
+Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **Offline C++ baseline established; no audio-thread candidate tested.**
 
 Can we write a numerical kernel in ClojureNative and call it from an ordinary, unregistered
 native thread with no dependency on the Clojure runtime, while matching C++ output and timing?
@@ -91,7 +91,23 @@ this baseline, not a desired behaviour. See `cljn-faust-gk8`; audibility not tes
 fixture development a failing JIT run hit the memory cap (exit 137); a standalone C++ run exposed
 the unexpected offsets. Do not infer the cause of the memory growth from this observation.
 
-Remaining baseline work: positive controls for instrumentation. These kernels are still C++.
+### Instrumentation controls
+
+`spikes/rt_controls.hpp` deliberately calls unsafe functions on the registered main thread only.
+Build and inspect it separately from timing runs (in the dev shell):
+
+```sh
+for mode in dynamic static; do
+  AOT=$mode ./dev rt-controls
+  objdump -dC --disassemble='rt_controls::positive()' target/aot-$mode/rt-controls/program
+done
+```
+
+Both optimised programs printed `rt-controls done`. Both disassemblies showed `malloc`, `free`,
+`operator new/delete`, `GC_malloc/free`, `pthread_mutex_lock/unlock` and `jank::runtime::current_time`.
+The GC and runtime calls were direct, **not** through the PLT, so library interposition alone is
+insufficient. These are positive targets, not tested dynamic probes. Require actual detection in
+stage 3 before trusting zero counts. Do not run these controls on unregistered threads.
 
 ## 2. Can the compiler emit a usable entry point? (`wly.2`)
 

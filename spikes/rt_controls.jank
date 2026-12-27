@@ -1,0 +1,7 @@
+(ns rt-controls
+  "Positive controls only. Never invoke from an audio thread."
+  (:include "rt_controls.hpp"))
+
+(defn -main [& _]
+  (cpp/rt_controls.positive)
+  (println "rt-controls done"))

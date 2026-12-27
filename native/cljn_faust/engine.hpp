@@ -856,10 +856,8 @@ namespace cfaust
   inline void stop_audio() { std::lock_guard<std::mutex> const l{ eng.control }; eng.stop_locked(); }
 
   // Renders through the engine without a driver, in blocks of `block` frames.
-  // Read the result with captured_at.
-  inline void capture(int frames, int block)
+  inline void capture_locked(int frames, int block)
   {
-    std::lock_guard<std::mutex> const l{ eng.control };
     if(eng.driver != driver_kind::none) throw std::runtime_error("audio is already running");
     if(frames < 0 || block <= 0) throw std::runtime_error("bad frame count or block size");
     eng.captured.assign(size_t(frames) * 2, 0.0f);
@@ -867,6 +865,21 @@ namespace cfaust
       eng.render(eng.captured.data() + size_t(off) * 2, std::min(block, frames - off));
     eng.collect_locked();
   }
+  inline void capture(int frames, int block)
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    capture_locked(frames, block);
+  }
+  // The same, returning the samples: left, then right. The mix holds no NaN.
+  inline std::vector<std::vector<float>> capture_channels(int frames, int block)
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    capture_locked(frames, block);
+    std::vector<std::vector<float>> r(2, std::vector<float>(size_t(frames)));
+    for(size_t i = 0; i < eng.captured.size(); ++i) r[i % 2][i / 2] = eng.captured[i];
+    return r;
+  }
+
   // ---- recording ---------------------------------------------------------------
 
   inline void start_recording(std::string const &path)
@@ -896,14 +909,6 @@ namespace cfaust
     samples r(static_cast<size_t>(n));
     for(int i = 0; i < n; ++i) r[size_t(i)] = eng.scope[(from + unsigned(i)) % engine::scope_size].load(std::memory_order_relaxed);
     return r;
-  }
-
-  inline double captured_at(int channel, int frame)
-  {
-    std::lock_guard<std::mutex> const l{ eng.control };
-    if(channel < 0 || channel > 1 || frame < 0 || size_t(frame) * 2 >= eng.captured.size())
-      throw std::runtime_error("sample index out of range");
-    return eng.captured[size_t(frame) * 2 + channel];
   }
 
   inline void reset_stats()

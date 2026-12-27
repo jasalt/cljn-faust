@@ -65,6 +65,9 @@
   (e/capture 1200)
   (e/set-fade! 10)                      ; 480 frames
   (check "silence before anything plays" (every? zero? (first (e/capture 64))))
+  (check "zero frames" (= [[[] []] []] [(e/capture 0) (e/scope 0)]))
+  (check "bad frame counts and block sizes are errors"
+         (every? error-of [#(e/capture -1) #(e/capture 1 0) #(e/scope -1) #(e/scope 4097)]))
   (play-graph! 0.5)
   (let [[l r] (e/capture 600)]
     (check "fades in, mono on both sides"
@@ -72,7 +75,10 @@
   (play-graph! -0.5 0.25)
   (let [[l r] (e/capture 600 100)]
     (check "crossfade has no jump, stereo stays separate"
-           (and (< (max-step l) 0.003) (< (max-step r) 0.003) (close? -0.5 (last l)) (close? 0.25 (last r)))))
+           (and (< (max-step l) 0.003) (< (max-step r) 0.003) (close? -0.5 (last l)) (close? 0.25 (last r))))
+    (let [mix (mapv (fn [a b] (* 0.5 (+ a b))) l r) seen (e/scope 100)]
+      (check "the scope holds the end of the output, both sides averaged"
+             (and (= 100 (count seen)) (every? true? (map close? (drop 500 mix) seen))))))
   (play-graph! 0.1)
   (e/capture 256)                       ; mid-fade
   (play-graph! 0.9)                     ; superseded before it is ever heard

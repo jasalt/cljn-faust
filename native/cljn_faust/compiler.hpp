@@ -21,6 +21,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -219,7 +221,7 @@ namespace cfaust
   // ---- offline rendering --------------------------------------------------------
 
   // Every input channel gets `input`. State carries on from earlier renders.
-  // Read the samples with rendered_at. One thread per processor at a time.
+  // Read the samples with rendered. One thread per processor at a time.
   inline int render(long long id, int frames, double input)
   {
     if(frames < 0) throw std::runtime_error("negative frame count");
@@ -242,11 +244,21 @@ namespace cfaust
     return no;
   }
 
-  inline double rendered_at(long long id, int channel, int frame)
+  // The last render, one vector per output channel. ClojureNative turns it into
+  // vectors of numbers. A NaN with its sign bit set, which is what arithmetic
+  // makes on x86-64, would crash it there (docs/gotchas.md), so NaNs are replaced.
+  inline std::vector<std::vector<float>> rendered(long long id)
   {
     auto const p = get_processor(id);
-    if(channel < 0 || channel >= p->instance->getNumOutputs() || frame < 0 || frame >= p->rendered_frames)
-      throw std::runtime_error("sample index out of range");
-    return p->rendered[size_t(channel) * p->rendered_frames + frame];
+    size_t const frames = size_t(p->rendered_frames);
+    std::vector<std::vector<float>> r;
+    for(int c = 0; c < p->instance->getNumOutputs(); ++c)
+    {
+      auto const from = p->rendered.begin() + std::ptrdiff_t(size_t(c) * frames);
+      r.emplace_back(from, from + std::ptrdiff_t(frames));
+      for(float &x : r.back())
+        if(std::isnan(x)) x = std::numeric_limits<float>::quiet_NaN();
+    }
+    return r;
   }
 }

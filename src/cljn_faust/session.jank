@@ -120,6 +120,5 @@
   "Renders frames offline with every input held at `input`. Returns one vector
   of samples per output channel."
   [processor frames input]
-  (let [channels (cpp/cfaust.render processor frames input)]
-    (mapv (fn [c] (mapv (fn [i] (cpp/cfaust.rendered_at processor c i)) (range frames)))
-          (range channels))))
+  (cpp/cfaust.render processor frames input)
+  (cpp/cfaust.rendered processor))

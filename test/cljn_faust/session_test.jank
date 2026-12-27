@@ -41,6 +41,18 @@
            (s/free! p)
            (and (close? 0.0 (nth out 1999)) (close? 1.0 (nth out 2000)))))
 
+  (let [compile (fn [f] (let [p (s/with-session (s/compile-box (f)))] (s/init! p 48000) p))
+        two (compile #(s/split-box (s/wire) (s/par-box (gain 0.5) (gain -0.25))))
+        root (compile #(s/faust "sqrt"))]
+    (check "render gives one vector per channel, over several blocks"
+           (= [(vec (repeat 300 0.5)) (vec (repeat 300 -0.25))] (s/render two 300 1.0)))
+    (check "zero frames" (= [[] []] (s/render two 0 1.0)))
+    (check "a negative frame count is an error" (error-of #(s/render two -1 1.0)))
+    ;; The square root of -1 used to crash the process here
+    (let [out (first (s/render root 3 -1.0))]
+      (check "NaN output comes back as NaN" (and (= 3 (count out)) (every? #(not (== % %)) out))))
+    (run! s/free! [two root]))
+
   (s/with-session
     (let [bad (s/seq-box (s/par-box (s/wire) (s/wire)) (s/wire))
           before (s/compiles)]

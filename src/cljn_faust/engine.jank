@@ -161,9 +161,7 @@
   "The latest n samples of the output, at most 4096, oldest first. Works while
   audio runs."
   [n]
-  (let [s (cpp/cfaust.scope n)]
-    (loop [i 0 r (transient [])]
-      (if (= i n) (persistent! r) (recur (inc i) (conj! r (cpp/.at s i)))))))
+  (cpp/cfaust.scope n))
 
 (defn record!
   "Starts writing the output to a stereo WAV file of 32-bit floats, replacing
@@ -191,8 +189,7 @@
   "Renders through the engine while audio is stopped. Returns [left right]."
   ([frames] (capture frames 256))
   ([frames block]
-   (cpp/cfaust.capture frames block)
-   (mapv (fn [c] (mapv (fn [i] (cpp/cfaust.captured_at c i)) (range frames))) [0 1])))
+   (cpp/cfaust.capture_channels frames block)))
 
 (defn stats []
   {:blocks (cpp/.load (cpp/.-blocks cpp/cfaust.eng))

@@ -84,7 +84,8 @@ full-length comparisons in the worst case.
 
 Compared with the old search on 9,702 synthetic cases (7 kinds of sound, 9 periods), 389 chose
 another offset. The correlation was then at most 0.000003 lower, and up to 0.35 higher. 10 cases
-that used to be rejected are now lined up, and none the other way round. Not judged by ear.
+that used to be rejected are now lined up, and none the other way round. The user
+heard no problems in `cljn-faust.listen` on the Fedora host, which recompiles a filtered saw 100 times.
 
 ## Consequences
 

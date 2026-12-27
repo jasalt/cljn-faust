@@ -46,8 +46,8 @@ Fedora host, 2026-12-27, default JIT, ALSA device `default`, 48 kHz, one run eac
 | 256 | 0 | 0.92 / 5.33 ms | 32.0 ms |
 
 The audio thread had no real-time priority (`SCHED_OTHER`). Blocks of 64 frames didn't lower the
-reported latency, so there is no reason to prefer them on this setup. Not yet tested: 128 frames,
-`-O2`, and a heavier load. What was heard wasn't recorded.
+reported latency, so there is no reason to prefer them on this setup. The user heard no
+problems. Not tested: 128 frames, `-O2`, and a heavier load.
 
 ## Runner
 

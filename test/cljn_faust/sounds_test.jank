@@ -1,0 +1,89 @@
+(ns cljn-faust.sounds-test
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.lower :as l]
+            [cljn-faust.session :as s]
+            [cljn-faust.sounds :as x]
+            [example-synths :as ex]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn close? ([a b] (close? a b 1.0e-3)) ([a b tol] (< (abs (- a b)) tol)))
+
+(defn channels
+  "Renders outputs. Input :x is 1 for the first `on` frames, then 0."
+  ([outs frames] (channels outs frames frames))
+  ([outs on frames]
+   (let [p (l/compile-graph {:inputs [:x] :outputs outs})]
+     (s/init! p 48000)
+     (let [a (s/render p on 1.0)
+           b (s/render p (- frames on) 0.0)]
+       (s/free! p)
+       (mapv (fn [u v] (vec (concat u v))) a b)))))
+(defn out [expr & frames] (first (apply channels [expr] frames)))
+
+(defn peak [xs] (reduce max 0.0 (map abs xs)))
+(defn rms [xs] (let [v (vec xs)] (cpp/std.sqrt (cpp/double (/ (reduce + 0.0 (map * v v)) (count v))))))
+(defn pitch "Upward zero crossings per second." [xs]
+  (/ (* 48000.0 (count (filter true? (map (fn [a b] (and (< a 0) (>= b 0))) xs (rest xs))))) (count xs)))
+(defn level "Loudness once settled." [expr] (rms (drop 4800 (out expr 14400))))
+
+(defn -main [& _]
+  (doseq [[label f shape] [["sine" x/sine 0.7071] ["saw" x/saw 0.5773] ["square" x/square 1.0] ["triangle" x/triangle 0.5773]]]
+    (let [xs (drop 4800 (out (f 500) 14400))]
+      (check (str label ": 500 Hz, right loudness") (and (close? 500 (pitch xs) 10) (close? shape (rms xs) 0.05)))))
+  (let [n (out (x/noise) 9600)]
+    (check "noise: full range, centred" (and (> (peak n) 0.95) (<= (peak n) 1.0) (close? 0 (/ (reduce + n) 9600) 0.03))))
+  (check "midi->hz" (and (close? 440 (last (out (x/midi->hz 69) 2))) (close? 880 (last (out (x/midi->hz 81) 2)))))
+
+  (let [full (level (x/sine 1000))
+        ratio (fn [expr] (/ (level expr) full))]
+    (check "lowpass" (and (close? 1 (ratio (x/lowpass 8000 (x/sine 1000))) 0.05) (< (ratio (x/lowpass 125 (x/sine 1000))) 0.03)))
+    (check "highpass" (and (close? 1 (ratio (x/highpass 125 (x/sine 1000))) 0.05) (< (ratio (x/highpass 8000 (x/sine 1000))) 0.03)))
+    (check "resonant-lowpass boosts by q" (close? 5 (ratio (x/resonant-lowpass 1000 5 (x/sine 1000))) 0.2))
+    (check "resonant-bandpass" (let [on (ratio (x/resonant-bandpass 1000 5 (x/sine 1000)))
+                                     off (ratio (x/resonant-bandpass 4000 5 (x/sine 1000)))]
+                                 (println "     bandpass on/off" on off)
+                                 (> on (* 10 off)))))
+  (let [o (out (x/smooth :x) 9600)]
+    (check "smooth" (and (< (first o) 0.01) (> (nth o 4800) 0.95) (< (peak (map - (rest o) o)) 0.01))))
+
+  (let [o (out (x/adsr 0.01 0.02 0.5 0.05 :x) 4800 9600)]
+    (check "adsr" (and (close? 1 (peak o) 0.01) (close? 0.5 (nth o 240) 0.02) (close? 0.5 (nth o 4700) 0.01)
+                       (< 0.01 (nth o 6000) 0.49) (close? 0 (last o)))))
+  (let [o (out (x/hit 0.01 0.05 :x) 9600)]
+    (check "hit falls while the gate is still on" (and (close? 1 (peak o) 0.01) (close? 0 (last o)))))
+  (let [o (out (x/beat 10) 48000)]
+    (check "beat" (and (= #{0.0 1.0} (set o)) (close? 0.5 (/ (reduce + o) 48000) 0.01)
+                       (<= 9 (count (filter pos? (map - (rest o) o))) 10))))
+
+  (check "gain" (close? 0.25 (last (out (x/gain 0.25 :x) 4))))
+  (let [clean (level (x/drive 0 [:* 0.1 (x/sine 1000)])) hot (out (x/drive 1 (x/sine 1000)) 9600)]
+    (check "drive" (and (close? 0.0707 clean 0.003) (> (rms hot) 0.5) (<= (peak hot) 1.0))))
+  (let [o (out (x/echo 0.01 0.5 :x) 1 2000)]
+    (check "echo" (and (close? 1 (nth o 0)) (close? 0.5 (nth o 480)) (close? 0.25 (nth o 960)) (close? 0 (nth o 700)))))
+
+  (doseq [[pos l r] [[0 0.7071 0] [0.5 0.5 0.5] [1 0 0.7071]]]
+    (let [[a b] (channels (x/pan pos :x) 4)] (check (str "pan " pos) (and (close? l (last a)) (close? r (last b))))))
+  (let [[l r] (channels (x/reverb 1 0.5 [:x 0]) 480 48000)]
+    (check "reverb: dry part on its side, tail on both, fading"
+           (and (close? 0.5 (nth l 10)) (close? 0 (nth r 10))
+                (> (rms (subvec r 4800 9600)) 1.0e-4)
+                (< (rms (subvec r 43200 48000)) (* 0.1 (rms (subvec r 4800 9600)))))))
+
+  (e/set-gain! 1.0)
+  (doseq [synth [ex/bass ex/pad ex/drums]]
+    (let [p (l/compile-graph (:graph synth))]
+      (s/init! p 48000)
+      (let [chs (s/render p 48000 0.0) m (reduce max (map peak chs))]
+        (s/free! p)
+        (println "    " (:name synth) "peak" m)
+        (check (str (:name synth) " sounds and doesn't clip") (< 0.05 m 1.0)))))
+  (check "no compiled code leaked" (zero? (s/live-code)))
+
+  (if (zero? @failures)
+    (println "sounds-test passed")
+    (println "sounds-test FAILED:" @failures)))

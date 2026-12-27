@@ -30,7 +30,9 @@ nix develop -c ./dev
 Evaluate a changed `defsynth` while it plays to hear the new version. If the new one has a mistake,
 you get an error and the old sound goes on.
 
-`src/cljn_faust/graph.jank` lists the expressions you can use. `[:faust "..." args]` reaches the
+`src/cljn_faust/sounds.jank` has ready-made oscillators, filters, envelopes and effects, and
+`examples/example_synths.jank` three synths built from them (`./dev example-synths` plays them).
+`src/cljn_faust/graph.jank` lists the expressions underneath. `[:faust "..." args]` reaches the
 whole [Faust standard library](https://faustlibraries.grame.fr).
 
 ## Working on it

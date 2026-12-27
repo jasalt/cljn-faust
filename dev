@@ -11,7 +11,7 @@ cd "$(dirname "$0")"
 flags=(${JANK_FLAGS:-} -I native -I test
   -I "$FAUST_PREFIX/include" -L "$FAUST_PREFIX/lib" -l faust
   -I "$PORTAUDIO_PREFIX/include" -L "$PORTAUDIO_PREFIX/lib" -l portaudio
-  --module-path src:test:spikes)
+  --module-path src:test:examples:spikes)
 if [ $# -eq 0 ]; then exec "$JANK" "${flags[@]}" repl; fi
 ns=$1
 shift

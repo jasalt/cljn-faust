@@ -1,0 +1,77 @@
+(ns cljn-faust.sounds
+  "Ready-made oscillators, filters, envelopes and effects.
+
+  Each function returns graph data (see cljn-faust.graph), so arguments can be
+  numbers, parameters or other expressions. Frequencies are in Hz, times in
+  seconds. Most wrap the Faust standard library, https://faustlibraries.grame.fr")
+
+;; Oscillators, between -1 and 1
+
+(defn sine "Sine wave." [freq] [:faust "os.osc" freq])
+(defn saw "Band-limited sawtooth: bright, all harmonics." [freq] [:faust "os.sawtooth" freq])
+(defn square "Band-limited square: hollow, odd harmonics." [freq] [:faust "os.square" freq])
+(defn triangle "Band-limited triangle: soft, odd harmonics." [freq] [:faust "os.triangle" freq])
+(defn noise "White noise." [] [:faust "no.noise"])
+
+(defn midi->hz
+  "Frequency of a MIDI note number; 69 is A at 440 Hz. Works on parameters."
+  [note]
+  [:faust "ba.midikey2hz" note])
+
+;; Filters
+
+(defn lowpass "Removes what is above cutoff, 12 dB per octave." [cutoff x] [:faust "fi.lowpass(2)" cutoff x])
+(defn highpass "Removes what is below cutoff, 12 dB per octave." [cutoff x] [:faust "fi.highpass(2)" cutoff x])
+(defn resonant-lowpass
+  "Low-pass that boosts around the cutoff. q is the boost: 0.7 is flat, 10 rings."
+  [cutoff q x]
+  [:faust "fi.resonlp" cutoff q 1.0 x])
+(defn resonant-bandpass
+  "Keeps what is around freq. A higher q is narrower."
+  [freq q x]
+  [:faust "fi.resonbp" freq q 1.0 x])
+(defn smooth
+  "Slides to a changed value within about 0.1 s. Avoids clicks from ctl!."
+  [x]
+  [:faust "si.smoo" x])
+
+;; Envelopes, between 0 and 1. A gate is on when above 0.
+
+(defn adsr
+  "Rises in attack, falls in decay to the sustain level, stays while the gate is
+  on, then falls in release."
+  [attack decay sustain release gate]
+  [:faust "en.adsr" attack decay sustain release gate])
+(defn hit
+  "Rises in attack and falls in release each time the gate turns on, however long
+  it stays on. For plucks and drums."
+  [attack release gate]
+  [:faust "en.ar" attack release gate])
+(defn beat
+  "A gate that repeats rate times a second and is on for half of each period."
+  [rate]
+  [:faust "os.lf_squarewavepos" rate])
+
+;; Effects
+
+(defn gain "Multiplies x by amount." [amount x] [:* amount x])
+(defn drive "Soft distortion. amount goes from 0, clean, to 1." [amount x] [:faust "ef.cubicnl" amount 0 x])
+(defn echo
+  "x plus echoes every `time`, up to 2 s. Each is `feedback` times as loud as the
+  last; keep that below 1."
+  [time feedback x]
+  [:faust "ef.echo(2)" time feedback x])
+
+;; Stereo: these return [left right], to use as a synth body
+
+(defn pan "Places x from 0, left, to 1, right, at equal loudness. Each side gets half of
+  x in the middle, and at most 0.71 of it at the ends." [position x]
+  (let [p [:faust "\\(p,x).(sp.constantPowerPan(p,x,x))" position x]]
+    [[:out 0 p] [:out 1 p]]))
+(defn reverb
+  "Room around a [left right] pair. seconds is how long it rings; mix goes from
+  0, dry, to 1, only reverb."
+  [seconds mix [left right]]
+  (let [wet [:faust "\\(t,l,r).((l,r) : re.zita_rev1_stereo(20,200,6000,t,t,192000))" seconds left right]
+        blend (fn [k dry] [:+ [:* [:- 1 mix] dry] [:* mix [:out k wet]]])]
+    [(blend 0 left) (blend 1 right)]))

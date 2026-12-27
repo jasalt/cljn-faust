@@ -1,0 +1,204 @@
+{:revision "57aeaf8",
+ :clojurenative "5e6b01ef1",
+ :faust "2.95.5",
+ :cpu "Ryzen 7 PRO 7840U, Lima VM",
+ :os "Linux 7.3.10-300.fc45.x86_64",
+ :workload :offline-control-thread,
+ :probe-coverage :timing-only,
+ :runs
+ {:default
+  [{:seed 42, :lead-hash 3601262533, :warmup 1000}
+   {:kernel :clock,
+    :n 0,
+    :runs 100000,
+    :ns {:p50 20, :p99 31, :p999 40, :max 7534},
+    :checksum 50500}
+   {:kernel :direct,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 912, :p99 982, :p999 8045, :max 97105},
+    :checksum -91.8512345189}
+   {:kernel :pointer,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 882, :p99 952, :p999 6422, :max 25439},
+    :checksum -91.8512345189}
+   {:kernel :direct,
+    :n 1024,
+    :runs 100000,
+    :ns {:p50 3416, :p99 5029, :p999 26130, :max 93439},
+    :checksum -28.574843877}
+   {:kernel :pointer,
+    :n 1024,
+    :runs 100000,
+    :ns {:p50 3527, :p99 4889, :p999 24807, :max 85893},
+    :checksum -28.574843877}
+   {:kernel :line-up,
+    :n 1024,
+    :runs 10000,
+    :ns {:p50 321041, :p99 350447, :p999 1804498, :max 1935908},
+    :checksum 18256328}
+   {:baseline :passed}
+   {:kernel :gain-pointer,
+    :n 64,
+    :runs 100000,
+    :ns {:p50 671, :p99 721, :p999 5139, :max 14247},
+    :checksum 1697.21049738}
+   {:kernel :gain-pointer,
+    :n 128,
+    :runs 100000,
+    :ns {:p50 1372, :p99 1643, :p999 11783, :max 69403},
+    :checksum -807.361284256}
+   {:kernel :gain-pointer,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 2675, :p99 2836, :p999 11612, :max 89000},
+    :checksum 2318.4962858}
+   {:gain :passed}],
+  :O2
+  [{:seed 42, :lead-hash 3601262533, :warmup 1000}
+   {:kernel :clock,
+    :n 0,
+    :runs 100000,
+    :ns {:p50 20, :p99 31, :p999 40, :max 13746},
+    :checksum 50500}
+   {:kernel :direct,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 181, :p99 191, :p999 192, :max 9098},
+    :checksum -91.8512345189}
+   {:kernel :pointer,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 180, :p99 191, :p999 361, :max 9228},
+    :checksum -91.8512345189}
+   {:kernel :direct,
+    :n 1024,
+    :runs 100000,
+    :ns {:p50 642, :p99 662, :p999 4879, :max 56869},
+    :checksum -28.574843877}
+   {:kernel :pointer,
+    :n 1024,
+    :runs 100000,
+    :ns {:p50 631, :p99 642, :p999 4719, :max 22213},
+    :checksum -28.574843877}
+   {:kernel :line-up,
+    :n 1024,
+    :runs 10000,
+    :ns {:p50 57229, :p99 66497, :p999 228806, :max 610073},
+    :checksum 18256328}
+   {:baseline :passed}
+   {:kernel :gain-pointer,
+    :n 64,
+    :runs 100000,
+    :ns {:p50 70, :p99 80, :p999 140, :max 14226},
+    :checksum 1697.21049738}
+   {:kernel :gain-pointer,
+    :n 128,
+    :runs 100000,
+    :ns {:p50 121, :p99 131, :p999 241, :max 11542},
+    :checksum -807.361284256}
+   {:kernel :gain-pointer,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 231, :p99 241, :p999 461, :max 45797},
+    :checksum 2318.4962858}
+   {:gain :passed}],
+  :dynamic
+  [{:seed 42, :lead-hash 3601262533, :warmup 1000}
+   {:kernel :clock,
+    :n 0,
+    :runs 100000,
+    :ns {:p50 20, :p99 31, :p999 40, :max 11983},
+    :checksum 50500}
+   {:kernel :direct,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 190, :p99 471, :p999 481, :max 29726},
+    :checksum -91.8512345189}
+   {:kernel :pointer,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 181, :p99 191, :p999 370, :max 9267},
+    :checksum -91.8512345189}
+   {:kernel :direct,
+    :n 1024,
+    :runs 100000,
+    :ns {:p50 681, :p99 1363, :p999 6011, :max 143132},
+    :checksum -28.574843877}
+   {:kernel :pointer,
+    :n 1024,
+    :runs 100000,
+    :ns {:p50 671, :p99 1683, :p999 6862, :max 530281},
+    :checksum -28.574843877}
+   {:kernel :line-up,
+    :n 1024,
+    :runs 10000,
+    :ns {:p50 57709, :p99 69664, :p999 117915, :max 606636},
+    :checksum 18256328}
+   {:baseline :passed}
+   {:kernel :gain-pointer,
+    :n 64,
+    :runs 100000,
+    :ns {:p50 70, :p99 81, :p999 140, :max 60326},
+    :checksum 1697.21049738}
+   {:kernel :gain-pointer,
+    :n 128,
+    :runs 100000,
+    :ns {:p50 130, :p99 131, :p999 132, :max 71886},
+    :checksum -807.361284256}
+   {:kernel :gain-pointer,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 231, :p99 241, :p999 461, :max 48141},
+    :checksum 2318.4962858}
+   {:gain :passed}],
+  :static
+  [{:seed 42, :lead-hash 3601262533, :warmup 1000}
+   {:kernel :clock,
+    :n 0,
+    :runs 100000,
+    :ns {:p50 20, :p99 31, :p999 40, :max 137702},
+    :checksum 50500}
+   {:kernel :direct,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 180, :p99 182, :p999 361, :max 16691},
+    :checksum -91.8512345189}
+   {:kernel :pointer,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 180, :p99 181, :p999 351, :max 8106},
+    :checksum -91.8512345189}
+   {:kernel :direct,
+    :n 1024,
+    :runs 100000,
+    :ns {:p50 651, :p99 1652, :p999 5160, :max 101182},
+    :checksum -28.574843877}
+   {:kernel :pointer,
+    :n 1024,
+    :runs 100000,
+    :ns {:p50 662, :p99 842, :p999 6291, :max 74121},
+    :checksum -28.574843877}
+   {:kernel :line-up,
+    :n 1024,
+    :runs 10000,
+    :ns {:p50 58010, :p99 73200, :p999 149675, :max 696237},
+    :checksum 18256328}
+   {:baseline :passed}
+   {:kernel :gain-pointer,
+    :n 64,
+    :runs 100000,
+    :ns {:p50 70, :p99 610, :p999 613, :max 59443},
+    :checksum 1697.21049738}
+   {:kernel :gain-pointer,
+    :n 128,
+    :runs 100000,
+    :ns {:p50 130, :p99 131, :p999 180, :max 15730},
+    :checksum -807.361284256}
+   {:kernel :gain-pointer,
+    :n 256,
+    :runs 100000,
+    :ns {:p50 240, :p99 241, :p999 470, :max 27934},
+    :checksum 2318.4962858}
+   {:gain :passed}]}}

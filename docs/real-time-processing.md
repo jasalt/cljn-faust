@@ -74,9 +74,24 @@ All 321 coarse-grid offsets selected the expected point in the seeded lead; an u
 was rejected. Score checks covered silence, scaling, inversion, DC offset, variance floor,
 subnormals, infinities and both NaN signs. No exceptional result was boxed.
 
-Remaining baseline work: off-grid and periodic fixtures, threshold/tie decisions, output ramp
-and clipping against engine capture, guard regions and positive controls for instrumentation.
-The current native functions are **not** ClojureNative implementations of the kernels.
+### Gain and alignment fixtures, `57aeaf8`
+
+[Raw EDN](benchmarks/2026-12-27-rt-gain.edn), same commands. All four builds passed. The
+standalone gain loop, including rising and falling ramps, matched actual engine capture bit for
+bit for stereo `[2.0 -0.75]` at all eight lengths above. Zero frames checked no writes. The
+1000-frame case used one driver block, split internally. Input and output canaries stayed intact.
+The timed kernel excludes Faust, scope and recording. Median ns per 64/128/256-frame call via a
+volatile pointer: default JIT 671/1372/2675; `-O2` JIT 70/121/231; dynamic 70/130/231; static
+70/130/240. These are single-run elapsed times including clock reads, not throughput estimates.
+
+The production search rejects exactly 0.5 and accepts the fixture just above it. For a repeating
+64-frame saw ramp it tracked 62 of 64 phases exactly. **Phases 62 and 63 picked phase 0**:
+coarse ties select the first offset and the fine scan cannot look left of zero. The fixture records
+this baseline, not a desired behaviour. See `cljn-faust-gk8`; audibility not tested. During initial
+fixture development a failing JIT run hit the memory cap (exit 137); a standalone C++ run exposed
+the unexpected offsets. Do not infer the cause of the memory growth from this observation.
+
+Remaining baseline work: positive controls for instrumentation. These kernels are still C++.
 
 ## 2. Can the compiler emit a usable entry point? (`wly.2`)
 

@@ -25,7 +25,8 @@
   (record! file)
   (e/capture 1000 256)
   (let [r (stop-recording!)]
-    (check "reports what it wrote" (= [file 1000 0] [(:path r) (:frames r) (:dropped-frames r)])))
+    (check "reports what it wrote"
+           (= {:path file :frames 1000 :seconds (/ 1000.0 48000) :dropped-frames 0} r)))
   (check "the file holds these frames" (= 1000 (cpp/cfaust_test.load_wav file)))
   (check "left and right" (= [0.25 -0.5] [(io/wav-at 0 999) (io/wav-at 1 999)]))
   (let [header (io/wav-header file)]

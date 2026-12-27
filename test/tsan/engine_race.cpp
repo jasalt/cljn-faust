@@ -142,8 +142,9 @@ int main(int argc, char **argv)
   repeat(5, 60000, [&](int) { // recordings, back to back
     start_recording(wav);
     std::this_thread::sleep_for(std::chrono::milliseconds(120));
-    require(stop_recording() > 0, "nothing was recorded");
-    require(recording_rate() == 48000 && recording_path() == wav, "wrong recording");
+    recording const r = stop_recording();
+    require(r.frames > 0, "nothing was recorded");
+    require(r.rate == 48000 && r.path == wav, "wrong recording");
   });
 
   // The driver also stops and starts while the others go on.

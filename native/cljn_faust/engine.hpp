@@ -888,17 +888,22 @@ namespace cfaust
     std::lock_guard<std::mutex> const l{ eng.control };
     tape.start(path, eng.sr);
   }
-  // Waits until the file is complete. Returns the frames written.
-  inline long long stop_recording()
+  struct recording
+  {
+    std::string path;
+    long long frames, dropped;
+    int rate;
+  };
+  // Waits until the file is complete. Everything returned is about that file,
+  // even if another thread starts the next recording at once.
+  inline recording stop_recording()
   {
     std::lock_guard<std::mutex> const r{ tape.control };
     if(!tape.writer.joinable()) throw std::runtime_error("not recording");
     tape.finish_writer();
     if(tape.failed) throw std::runtime_error("writing " + tape.path + " failed; is the disk full?");
-    return static_cast<long long>(tape.bytes / 8);
+    return { tape.path, static_cast<long long>(tape.bytes / 8), tape.dropped.load(), tape.rate };
   }
-  inline std::string recording_path() { std::lock_guard<std::mutex> const r{ tape.control }; return tape.path; }
-  inline int recording_rate() { std::lock_guard<std::mutex> const r{ tape.control }; return tape.rate; }
 
   // The latest n samples of the output, oldest first. Never waits for audio.
   using samples = std::vector<float>;

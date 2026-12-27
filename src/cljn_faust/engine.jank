@@ -174,11 +174,12 @@
   "Finishes the file. :dropped-frames counts output that is missing from it
   because the disk was too slow, or the file had reached 4 GB (about 2.9 hours)."
   []
-  (let [frames (cpp/cfaust.stop_recording)]
-    {:path (cpp/cfaust.recording_path)
+  (let [r (cpp/cfaust.stop_recording)
+        frames (cpp/.-frames r)]
+    {:path (str (cpp/.-path r))
      :frames frames
-     :seconds (/ (double frames) (cpp/cfaust.recording_rate))
-     :dropped-frames (cpp/.load (cpp/.-dropped cpp/cfaust.tape))}))
+     :seconds (/ (double frames) (cpp/.-rate r))
+     :dropped-frames (cpp/.-dropped r)}))
 
 (defn collect!
   "Frees replaced voices; returns how many. `play!` does this too."

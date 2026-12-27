@@ -127,9 +127,9 @@ namespace cfaust
       if(std::exchange(looped[pitch].on, false)) --looped_count;
     }
 
-    // Plays what is due at beat `now`. `slack` is a small part of a frame, so
-    // that rounding can't delay a note by a frame.
-    void run_loop(retire_queue<pattern> &retired, double now, double slack)
+    // Ends the looped notes that are due at beat `now`. `slack` is a small part
+    // of a frame, so that rounding can't delay a note by a frame.
+    void end_notes(double now, double slack)
     {
       bool const heard = current && current->poly;
       bool const drop = drop_notes.exchange(false, std::memory_order_acq_rel);
@@ -141,6 +141,12 @@ namespace cfaust
             if(!heard || current->timed.push({ note_event::off, p, 0 })) end_looped(p);
             else looped[p].end = now;
           }
+    }
+
+    // Starts the looped notes that are due.
+    void run_loop(retire_queue<pattern> &retired, double now, double slack)
+    {
+      bool const heard = current && current->poly;
       if(pending_loop.load(std::memory_order_relaxed) && (!loop || retired.push(loop)))
       {
         loop = pending_loop.exchange(nullptr, std::memory_order_acq_rel);
@@ -287,7 +293,7 @@ namespace cfaust
 
     // Runs every slot after the slots that feed it. A rerouted slot fades out on
     // its old route in one block and in on the new one in the next.
-    long long mix_slots(int n, int fade)
+    long long mix_slots(int n)
     {
       route_map const wanted = routes.load(std::memory_order_acquire), now = used_routes;
       int sources[slot_count]{};
@@ -305,7 +311,6 @@ namespace cfaust
         {
           if((done >> i & 1u) || sources[i]) continue;
           int const to = route_of(now, i);
-          if(slots[i].next_voice(retired, fade)) swaps.fetch_add(1, std::memory_order_relaxed);
           bad += slots[i].mix_into(to == i ? mix : bus[to], n, bus[i], (rising >> i & 1u) ? 0.0f : 1.0f,
                                    route_of(wanted, i) == to ? 1.0f : 0.0f);
           if(to != i) --sources[to];
@@ -339,7 +344,14 @@ namespace cfaust
       double const slack = per_frame * 1e-3;
       while(n > 0)
       {
-        for(slot &s : slots) s.run_loop(retired_loops, beat, slack);
+        for(slot &s : slots)
+        {
+          // In this order, so that a new voice gets the notes that start now, but
+          // not those that end now.
+          s.end_notes(beat, slack);
+          if(s.next_voice(retired, fade)) swaps.fetch_add(1, std::memory_order_relaxed);
+          s.run_loop(retired_loops, beat, slack);
+        }
         int m = std::min(n, max_block);
         // End the block where the next looped note starts or ends, so that it is
         // on time to the frame. Not while rerouting: that fades over one block,
@@ -351,7 +363,7 @@ namespace cfaust
           m = std::clamp(int(std::ceil((next - beat - slack) / per_frame)), 1, m);
         }
         std::fill(mix, mix + m * 2, 0.0f);
-        bad += mix_slots(m, fade);
+        bad += mix_slots(m);
         for(int i = 0; i < m; ++i)
         {
           g += step;

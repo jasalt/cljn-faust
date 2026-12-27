@@ -42,7 +42,14 @@
                     (steps 4 [48 nil #{64 60} [62 64]])))
   (check "steps of nothing" (= [] (steps 4 [])))
 
+  (left 6000) ; two beats, in which the gain reaches 1
+  ;; Nothing is rendered in between, as when audio starts last
   (play-poly! probe 8)
+  (loop! probe 2 [[0 50 0.5]])
+  (let [got (changes (left 3000))]
+    (println "   " (pr-str got))
+    (check "the first note of a loop started with its synth sounds" (= [[0 50] [1500 0]] got)))
+  (loop! probe)
   (left 256)
   (doseq [block [256 64 100 1000 7]]
     (to-beat-multiple 2)

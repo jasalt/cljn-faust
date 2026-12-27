@@ -41,3 +41,8 @@ graph (`[:/ a b]`) runs in Faust and isn't affected.
 
 A box imported with `DSPToBoxes` keeps the name given there as its root group, not the name of the
 final processor. Both use `cfaust::root_name`, so that it can be left out of parameter paths.
+
+## `flush` isn't implemented
+
+In ClojureNative `5e6b01ef1`, `(flush)` throws "TODO: port flesh". **Do:** leave it out, and run
+under `stdbuf -oL` when piped output must appear at once.

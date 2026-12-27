@@ -44,11 +44,11 @@
 
 (defn check-from
   "Checks the arguments of expr from position i on."
-  [expr i scope path]
+  [seen expr i scope path]
   (doseq [k (range i (count expr))]
-    (check-expr (nth expr k) scope (conj path k))))
+    (check-expr seen (nth expr k) scope (conj path k))))
 
-(defn check-expr [expr scope path]
+(defn check-new [seen expr scope path]
   (cond
     (number? expr) nil
     (keyword? expr) (when-not (contains? scope expr) (fail "unknown name" path expr))
@@ -58,20 +58,20 @@
         (contains? operators op)
         (let [spec (get operators op)]
           (check-args expr (nth spec 1) (nth spec 2) path)
-          (check-from expr 1 scope path))
+          (check-from seen expr 1 scope path))
 
         (= op :delay)
         (do (check-args expr 2 2 path)
             (let [n (nth expr 2)]
               (when-not (and (integer? n) (>= n 0))
                 (fail "delay length must be a non-negative integer" (conj path 2) n)))
-            (check-expr (nth expr 1) scope (conj path 1)))
+            (check-expr seen (nth expr 1) scope (conj path 1)))
 
         (= op :feedback)
         (do (check-args expr 2 2 path)
             (when-not (keyword? (nth expr 1))
               (fail "feedback needs a keyword name" (conj path 1) (nth expr 1)))
-            (check-expr (nth expr 2) (conj scope (nth expr 1)) (conj path 2)))
+            (check-expr seen (nth expr 2) (conj scope (nth expr 1)) (conj path 2)))
 
         (= op :slider)
         (do (check-args expr 5 5 path)
@@ -88,10 +88,19 @@
         (= op :faust)
         (do (check-args expr 1 nil path)
             (when-not (string? (nth expr 1)) (fail "Faust code must be a string" (conj path 1) (nth expr 1)))
-            (check-from expr 2 scope path))
+            (check-from seen expr 2 scope path))
 
         :else (fail "unknown operator" path expr)))
     :else (fail "not an expression" path expr)))
+
+(defn check-expr
+  "Checks expr once per scope: a shared expression may occur very many times."
+  [seen expr scope path]
+  (if (vector? expr)
+    (when-not (contains? @seen [scope expr])
+      (check-new seen expr scope path)
+      (swap! seen conj [scope expr]))
+    (check-new seen expr scope path)))
 
 (defn check
   "Returns graph if it is well-formed, otherwise throws with the path of the
@@ -99,16 +108,18 @@
   [graph]
   (when-not (and (map? graph) (vector? (:inputs graph)) (vector? (:outputs graph)))
     (fail "a graph needs :inputs and :outputs vectors" [] graph))
-  (let [ins (:inputs graph) outs (:outputs graph)]
+  (let [ins (:inputs graph) outs (:outputs graph) seen (atom #{})]
     (doseq [k (range (count ins))]
       (when-not (keyword? (nth ins k)) (fail "input names must be keywords" [:inputs k] (nth ins k))))
     (when-not (= (count ins) (count (set ins))) (fail "duplicate input name" [:inputs] ins))
     (when (zero? (count outs)) (fail "a graph needs at least one output" [:outputs] outs))
     (doseq [k (range (count outs))]
-      (check-expr (nth outs k) (set ins) [:outputs k])))
+      (check-expr seen (nth outs k) (set ins) [:outputs k])))
   graph)
 
 (defn graph-key
-  "A string that is equal for equal graphs, for use as a cache key."
+  "A value that is equal for graphs that compile to the same thing, for use as
+  a cache key. Data rather than printed text, because ClojureNative prints :/ as
+  \":\". 1 and 1.0 differ, as they do in Faust."
   [graph]
-  (pr-str [(:inputs graph) (:outputs graph)]))
+  [(:inputs graph) (:outputs graph)])

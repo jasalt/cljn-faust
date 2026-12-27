@@ -113,7 +113,8 @@
 
 (defn compile-graph
   "Checks and compiles a graph; returns a processor id (see
-  cljn-faust.session). backend is :llvm (default) or :interpreter."
+  cljn-faust.session). Faust drops trailing inputs that no output uses, so the
+  processor can have fewer inputs than the graph. backend is :llvm (default) or :interpreter."
   ([graph] (compile-graph graph :llvm))
   ([graph backend]
    (g/check graph)

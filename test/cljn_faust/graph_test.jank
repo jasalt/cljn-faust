@@ -3,6 +3,8 @@
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]))
 
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
 (def failures (atom 0))
 
 (defn check [label ok]
@@ -62,7 +64,8 @@
       (check (str "rejects " label) (and (= :graph-error (:type e)) (= path (:path e))))))
   (check "equal graphs have equal keys, different ones don't"
          (and (= (g/graph-key (mono [:+ :x 1])) (g/graph-key (mono (vec (list :+ :x 1)))))
-              (not= (g/graph-key (mono [:+ :x 1])) (g/graph-key (mono [:+ :x 1.5])))))
+              (not= (g/graph-key (mono [:+ :x 1])) (g/graph-key (mono [:+ :x 1.0])))
+              (not= (g/graph-key (mono 0.1234567891)) (g/graph-key (mono 0.1234567892)))))
 
   ;; Every operator: expected value, and both backends agree
   (doseq [[expr expected] values]
@@ -86,9 +89,12 @@
          (every? true? (map close? [1.0 2.0 3.0] (first (out (mono [:feedback :x [:+ :x 1.0]]) :llvm 3 9.0)))))
   (check "no inputs, two outputs"
          (= [[0.5] [2.0]] (out {:inputs [] :outputs [0.5 [:+ 1.0 1.0]]} :llvm 1 0.0)))
-  (check "swapped and unused inputs"
-         (= [3 2] (let [p (l/compile-graph {:inputs [:a :b :c] :outputs [:b :a]})
-                        n [(s/processor-inputs p) (s/processor-outputs p)]] (s/free! p) n)))
+  (check "unused leading input keeps its place, trailing ones are dropped by Faust"
+         (= [[3 1] [2 2]]
+            (mapv (fn [outs]
+                    (let [p (l/compile-graph {:inputs [:a :b :c] :outputs outs})
+                          n [(s/processor-inputs p) (s/processor-outputs p)]] (s/free! p) n))
+                  [[:c] [:b :a]])))
   (check "library synth with computed arguments"
          (agree? {:inputs []
                   :outputs [[:faust "fi.lowpass(2)" [:+ 1000 [:* 500 [:faust "os.osc" 3]]]
@@ -97,11 +103,12 @@
          (re-find #"fi.lowpass" (str (:message (error-of #(l/compile-graph (mono [:faust "fi.lowpass(2)" :x])))))))
 
   ;; Sharing: 2^depth paths, depth distinct expressions
-  (doseq [depth [8 16]]
-    (cpp/cfaust.tic)
+  (doseq [depth [8 18]]
+    (cpp/cfaust_test.tic)
     (let [e (reduce (fn [e _] [:sin [:+ e e]]) :x (range depth))
           p (l/compile-graph (mono e))]
-      (println "shared depth" depth "ms" (cpp/cfaust.toc))
+      (let [ms (cpp/cfaust_test.toc)]
+        (check (str "shared expression nested " depth " deep compiles in " ms " ms") (< ms 1000)))
       (s/free! p)))
   (check "no processor leaked" (zero? (s/live-processors)))
 

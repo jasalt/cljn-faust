@@ -1,0 +1,55 @@
+(ns rt-worker
+  "The typed kernel of rt-abi on a native thread the GC doesn't know.
+    ./dev rt-worker [no-eval]     no-eval: for static AOT, which can't eval"
+  (:require [rt-kernel-macro :refer [deflikeness]])
+  (:include "rt_worker.hpp"))
+
+(deflikeness)
+
+(defn wait! [work!]
+  (loop [n 0]
+    (if (cpp/rt_worker.done)
+      (do (cpp/rt_worker.finish) n)
+      (do (work! n) (recur (inc n))))))
+
+(defn idle! [_] (cpp/rt_worker.wait_ms (cpp/int 20)))
+
+(defn busy!
+  "Allocates and collects, and compiles unless told not to. Never touches the kernel."
+  [eval?]
+  (fn [n]
+    (when (and eval? (zero? (mod n 10)))
+      (when-not (= (+ n 1) ((eval (list 'fn ['x] (list '+ 'x 1))) n))
+        (throw (ex-info "wrong eval result" {:n n}))))
+    (reduce + (map inc (range 20000)))
+    (cpp/conc.gc)
+    (cpp/rt_worker.wait_ms (cpp/int 5))))
+
+(defn measure! [busy work!]
+  (reduce + (mapv (fn [round]
+                    (cpp/rt_worker.start_run cpp/rt_abi.typed_likeness
+                                             (cpp/int busy)
+                                             (cpp/int round))
+                    (wait! work!))
+                  (range 5))))
+
+(defn run [eval?]
+  (cpp/cfaust.use_classic_numbers) ; without it, start_compiles aborted
+  (cpp/rt_worker.check_probe)
+  (cpp/rt_worker.trace_kernel cpp/rt_abi.typed_likeness)
+  (wait! idle!)
+  (cpp/rt_worker.prepare)
+  (cpp/rt_worker.check_search cpp/rt_abi.typed_likeness)
+  (measure! 0 idle!)
+  (cpp/rt_worker.summary (cpp/int 0) (cpp/int 0) (cpp/int 0))
+  (cpp/rt_worker.start_compiles)
+  (let [n (measure! 1 (busy! eval?))]
+    (cpp/rt_worker.stop_compiles)
+    (cpp/rt_worker.summary (cpp/int 1) (cpp/int (if eval? (quot n 10) 0)) (cpp/int n)))
+  (println "{:worker :passed}"))
+
+(defn -main [& [mode]]
+  ;; Uncaught, a C++ exception takes all memory in the JIT.
+  (try (run (not= mode "no-eval"))
+       (catch cpp/std.exception e
+         (throw (ex-info (str (cpp/.what e)) {})))))

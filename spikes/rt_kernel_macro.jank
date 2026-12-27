@@ -51,3 +51,22 @@
   "Defines rt_abi::name, returning float. params is [[name \"C++ type\"] ...]."
   [name params body]
   (list 'cpp/raw (source name params body)))
+
+(def likeness-body
+  "The algorithm of cfaust::likeness."
+  '(loop [i 0 sa 0.0 sb 0.0 aa 0.0 bb 0.0 ab 0.0]
+    (if (< i n)
+      (let [x (aget a i) y (aget b i)]
+        (recur (+ i 1) (+ sa x) (+ sb y) (+ aa (* x x)) (+ bb (* y y)) (+ ab (* x y))))
+      (let [k (/ 1.0 (float n))
+            va (- aa (* sa sa k))
+            vb (- bb (* sb sb k))]
+        (if (and (> (* va k) 0.00000001) (> (* vb k) 0.00000001))
+          (/ (- ab (* sa sb k)) (sqrt (* va vb)))
+          0.0)))))
+
+(defmacro deflikeness
+  "Defines rt_abi::typed_likeness in the calling module. In AOT programs,
+  cpp/raw code of one module is not visible in another."
+  []
+  (list 'cpp/raw (source 'typed_likeness '[[a "float const *"] [b "float const *"] [n "int"]] likeness-body)))

@@ -23,7 +23,7 @@
     (s/init! p 48000)
     (check "arity" (= [1 1] [(s/processor-inputs p) (s/processor-outputs p)]))
     (check "gain renders after its session ended" (every? #(close? 0.25 %) (first (s/render p 300 1.0))))
-    (check "free" (and (s/free! p) (zero? (s/live-processors))))
+    (check "free" (and (s/free! p) (zero? (s/live-code))))
     (check "second free is harmless" (not (s/free! p)))
     (check "freed processor can't be used" (some? (error-of #(s/render p 1 1.0)))))
 
@@ -65,7 +65,7 @@
                                        (range 10)))))
                          (range 8)))]
     (check "8 threads compiling at once, with failures mixed in" (every? deref jobs)))
-  (check "no processor leaked" (zero? (s/live-processors)))
+  (check "no compiled code leaked" (zero? (s/live-code)))
 
   (if (zero? @failures)
     (println "session-test passed")

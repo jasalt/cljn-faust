@@ -1,0 +1,73 @@
+(ns cljn-faust.cache
+  "Remembers compiled graphs, so going back to an earlier sound skips libfaust.
+
+  Every call returns a processor of its own, to be freed as usual. Eviction only
+  drops the cache's share of the code; sounds that use it keep playing."
+  (:require [cljn-faust.graph :as g]
+            [cljn-faust.lower :as l]
+            [cljn-faust.session :as s]))
+
+;; :entries maps [graph-key backend] to {:id processor :used clock}
+(def state (atom {:limit 32 :clock 0 :entries {}}))
+
+(defn oldest [entries]
+  (first (reduce (fn [a b] (if (< (:used (second b)) (:used (second a))) b a)) (seq entries))))
+
+(defn trim
+  "Removes least recently used entries beyond the limit."
+  [st]
+  (if (> (count (:entries st)) (:limit st))
+    (recur (update st :entries dissoc (oldest (:entries st))))
+    st))
+
+(defn change!
+  "Applies the pure function f to the state, then frees the processors that are
+  no longer in it."
+  [f]
+  (let [before @state
+        after (f before)]
+    (if (compare-and-set! state before after)
+      (let [kept (set (map :id (vals (:entries after))))]
+        (doseq [id (map :id (vals (:entries before)))]
+          (when-not (contains? kept id) (s/free! id))))
+      (recur f))))
+
+(defn put! [k id]
+  (change! (fn [st]
+             (let [now (inc (:clock st))]
+               (trim (assoc (assoc-in st [:entries k] {:id id :used now}) :clock now))))))
+
+(defn touch! [k]
+  (change! (fn [st]
+             (let [now (inc (:clock st))]
+               (if (get-in st [:entries k])
+                 (assoc (assoc-in st [:entries k :used] now) :clock now)
+                 st)))))
+
+(defn compile-graph
+  "Like cljn-faust.lower/compile-graph, but reuses code compiled earlier."
+  ([graph] (compile-graph graph :llvm))
+  ([graph backend]
+   (let [k [(g/graph-key graph) backend]
+         hit (get-in @state [:entries k])
+         ;; nil if another thread evicted it just now
+         processor (when hit (s/copy (:id hit)))]
+     (if processor
+       (do (touch! k) processor)
+       (let [processor (l/compile-graph graph backend)]
+         (put! k (s/copy processor))
+         processor)))))
+
+(defn set-limit!
+  "Keeps at most n graphs. 0 turns the cache off."
+  [n]
+  (change! (fn [st] (trim (assoc st :limit n))))
+  n)
+
+(defn clear!
+  "Forgets everything. Needed after editing a .lib file that graphs import."
+  []
+  (change! (fn [st] (assoc st :entries {})))
+  nil)
+
+(defn size [] (count (:entries @state)))

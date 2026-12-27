@@ -11,6 +11,7 @@
 | [compiler-session-and-threading](2026-12-27-compiler-session-and-threading.md) | Accepted | Serialized compiler, no libfaust on the audio thread |
 | [engine-hot-swap](2026-12-27-engine-hot-swap.md) | Accepted | Crossfade between separate voices; free on the control thread |
 | [parameters](2026-12-27-parameters.md) | Accepted | `ctl!` writes atomics; set values carry across swaps by path |
+| [compiled-code-cache](2026-12-27-compiled-code-cache.md) | Accepted | Keep 32 graphs; reference counts make eviction safe |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is
 tracked in beads (`bd ready`), not here.

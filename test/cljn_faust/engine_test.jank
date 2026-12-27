@@ -53,7 +53,7 @@
            (and (close? 0.3 (last l)) (< (max-step l) 0.003) (< (reduce max l) 0.31))))
   (e/collect!)
   (check "only the playing voice and its code are alive"
-         (and (= 1 (:live-voices (e/stats))) (= 1 (s/live-processors))))
+         (and (= 1 (:live-voices (e/stats))) (= 1 (s/live-code))))
   (e/reset-stats!)
   (play-graph! [:sqrt [:slider "z" -1 -1 1 1]])
   (let [[l _] (e/capture 1200)]
@@ -61,7 +61,7 @@
   (e/silence!)
   (e/capture 1200)
   (e/collect!)
-  (check "silence! releases the code" (zero? (s/live-processors)))
+  (check "silence! releases the code" (zero? (s/live-code)))
 
   ;; Hot swap in real time on the null driver
   (let [seconds (if (seq args) (parse-long (first args)) 5)
@@ -82,7 +82,7 @@
       (check "every swap was heard" (= (inc swaps) (:swaps st)))
       (check "no xruns" (zero? (:xruns st)))
       (check "nothing freed on the audio thread" (zero? (:audio-thread-frees st)))
-      (check "no code leaked" (zero? (s/live-processors)))))
+      (check "no code leaked" (zero? (s/live-code)))))
 
   (if (zero? @failures)
     (println "engine-test passed")

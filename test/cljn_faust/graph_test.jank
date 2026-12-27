@@ -118,7 +118,7 @@
       (let [ms (cpp/cfaust_test.toc)]
         (check (str "shared expression nested " depth " deep compiles in " ms " ms") (< ms 1000)))
       (s/free! p)))
-  (check "no processor leaked" (zero? (s/live-processors)))
+  (check "no compiled code leaked" (zero? (s/live-code)))
 
   (if (zero? @failures)
     (println "graph-test passed")

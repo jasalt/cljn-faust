@@ -33,12 +33,38 @@ namespace cfaust
 {
   // ---- processors -------------------------------------------------------------
 
-  inline std::atomic<int> live_processors{ 0 };
+  inline std::atomic<int> live_codes{ 0 };
+  inline int live_code_count() { return live_codes.load(); }
 
-  struct processor
+  // Compiled code: one libfaust factory. Shared by every instance made from it.
+  struct code
   {
     llvm_dsp_factory *llvm{ nullptr };
     interpreter_dsp_factory *interp{ nullptr };
+
+    code(llvm_dsp_factory *l, interpreter_dsp_factory *i) : llvm{ l }, interp{ i } { ++live_codes; }
+    code(code const &) = delete;
+    code &operator=(code const &) = delete;
+
+    // Creating instances and freeing code take libfaust's API lock, so neither
+    // may happen on the audio thread.
+    ::dsp *instantiate() const
+    {
+      return llvm ? static_cast<::dsp *>(llvm->createDSPInstance()) : interp->createDSPInstance();
+    }
+    ~code()
+    {
+      if(llvm) deleteDSPFactory(llvm);
+      if(interp) deleteInterpreterDSPFactory(interp);
+      --live_codes;
+    }
+  };
+  using code_ref = std::shared_ptr<code const>;
+
+  // Code plus one instance with its own state, for offline use.
+  struct processor
+  {
+    code_ref owner; // must outlive the instance
     ::dsp *instance{ nullptr };
 
     // Last offline render. Kept here because a thread_local with a destructor
@@ -46,23 +72,10 @@ namespace cfaust
     int rendered_frames{ 0 };
     std::vector<float> rendered;
 
-    processor(llvm_dsp_factory *l, interpreter_dsp_factory *i) : llvm{ l }, interp{ i }
-    {
-      instance = l ? static_cast<::dsp *>(l->createDSPInstance()) : i->createDSPInstance();
-      ++live_processors;
-    }
+    explicit processor(code_ref c) : owner{ std::move(c) }, instance{ owner->instantiate() } {}
     processor(processor const &) = delete;
     processor &operator=(processor const &) = delete;
-
-    // The factory owns the machine code: the instance goes first. Takes
-    // libfaust's API lock, so never run this on the audio thread.
-    ~processor()
-    {
-      delete instance;
-      if(llvm) deleteDSPFactory(llvm);
-      if(interp) deleteInterpreterDSPFactory(interp);
-      --live_processors;
-    }
+    ~processor() { delete instance; }
   };
 
   using processor_ref = std::shared_ptr<processor>;
@@ -102,10 +115,23 @@ namespace cfaust
     return true;
   }
 
+  // A new processor with fresh state, sharing the code of `id`. Returns 0 if
+  // `id` is gone.
+  inline long long copy_processor(long long id)
+  {
+    code_ref c;
+    {
+      std::lock_guard<std::mutex> const l{ processors.m };
+      auto const it = processors.items.find(id);
+      if(it == processors.items.end()) return 0;
+      c = it->second->owner;
+    }
+    return add_processor(std::make_shared<processor>(std::move(c)));
+  }
+
   inline int processor_inputs(long long id) { return get_processor(id)->instance->getNumInputs(); }
   inline int processor_outputs(long long id) { return get_processor(id)->instance->getNumOutputs(); }
   inline void init_processor(long long id, int sr) { get_processor(id)->instance->init(sr); }
-  inline int live_processor_count() { return live_processors.load(); }
 
   // ---- session ----------------------------------------------------------------
 
@@ -216,7 +242,7 @@ namespace cfaust
     if(interpreter) i = createInterpreterDSPFactoryFromBoxes(name, b, 0, nullptr, err);
     else l = createDSPFactoryFromBoxes(name, b, 0, nullptr, "", err, -1);
     if(!l && !i) throw std::runtime_error(err.empty() ? "Faust compilation failed" : err);
-    return add_processor(std::make_shared<processor>(l, i));
+    return add_processor(std::make_shared<processor>(std::make_shared<code>(l, i)));
   }
 
   // ---- offline rendering --------------------------------------------------------

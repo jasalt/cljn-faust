@@ -1,0 +1,91 @@
+(ns cljn-faust.cache-test
+  (:require [cljn-faust.cache :as c]
+            [cljn-faust.engine :as e]
+            [cljn-faust.session :as s]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def failures (atom 0))
+
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+
+(defn close? [a b] (< (abs (- a b)) 1.0e-4))
+
+(defn compiled?
+  "Did compiling this graph run libfaust? Frees the result."
+  ([graph] (compiled? graph :llvm))
+  ([graph backend]
+   (let [n (s/compiles)]
+     (s/free! (c/compile-graph graph backend))
+     (not= n (s/compiles)))))
+
+(defn const [x] {:inputs [] :outputs [x]})
+(def ramp {:inputs [] :outputs [[:feedback :y [:+ :y 1.0]]]})
+
+(defn first-samples [p] (s/init! p 48000) (first (s/render p 3 0.0)))
+
+(defn -main [& _]
+  (check "first compile runs libfaust, an equal graph doesn't"
+         (and (compiled? (const 0.5)) (not (compiled? (const 0.5)))))
+  (check "different graph, backend and number type do"
+         (and (compiled? (const 0.6)) (compiled? (const 0.5) :interpreter) (compiled? (const 1)) (compiled? (const 1.0))))
+
+  (let [a (c/compile-graph ramp) x (first-samples a)
+        b (c/compile-graph ramp) y (do (s/init! b 48000) (first (s/render b 1 0.0)))
+        more (first (s/render a 1 0.0))]
+    (check "cached processors don't share state" (and (= [1.0 2.0 3.0] x) (= [1.0] y) (= [4.0] more)))
+    (s/free! a)
+    (check "freeing one leaves the other working" (= [2.0] (first (s/render b 1 0.0))))
+    (s/free! b))
+
+  ;; Eviction, least recently used first
+  (c/clear!)
+  (check "clear! frees the code" (and (zero? (c/size)) (zero? (s/live-code))))
+  (c/set-limit! 2)
+  (compiled? (const 0.1))
+  (compiled? (const 0.2))
+  (compiled? (const 0.1))
+  (compiled? (const 0.3))
+  (check "stays within the limit" (and (= 2 (c/size)) (= 2 (s/live-code))))
+  (check "evicts the least recently used" (and (not (compiled? (const 0.1))) (compiled? (const 0.2))))
+
+  ;; Evicting a sound that is playing
+  (e/set-gain! 1.0)
+  (e/set-fade! 1)
+  (let [p (c/compile-graph (const 0.7))] (e/play! p) (s/free! p))
+  (c/clear!)
+  (check "an evicted sound keeps playing" (and (= 1 (s/live-code)) (close? 0.7 (last (first (e/capture 600))))))
+  (e/silence!)
+  (e/capture 600)
+  (e/collect!)
+  (check "and is freed when it stops" (zero? (s/live-code)))
+
+  ;; Threads fighting over a tiny cache
+  (let [jobs (doall (map (fn [t]
+                           (future
+                             (every? (fn [i]
+                                       (let [v (* 0.1 (inc (mod (+ t i) 5)))
+                                             p (c/compile-graph (const v))
+                                             ok (close? v (first (first-samples p)))]
+                                         (s/free! p)
+                                         ok))
+                                     (range 40))))
+                         (range 6)))]
+    (check "6 threads, 5 graphs, room for 2" (every? deref jobs)))
+  (c/clear!)
+  (check "no compiled code leaked" (zero? (s/live-code)))
+
+  (c/set-limit! 32)
+  (let [g {:inputs [] :outputs [[:faust "fi.lowpass(2)" 900 [:faust "os.sawtooth" 110]]]}]
+    (dotimes [_ 3]
+      (cpp/cfaust_test.tic)
+      (let [p (c/compile-graph g) ms (cpp/cfaust_test.toc)]
+        (println "compile-graph ms" ms)
+        (s/free! p))))
+  (c/clear!)
+
+  (if (zero? @failures)
+    (println "cache-test passed")
+    (println "cache-test FAILED:" @failures)))

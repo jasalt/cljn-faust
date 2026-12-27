@@ -65,7 +65,16 @@
 (defn processor-inputs [processor] (cpp/cfaust.processor_inputs processor))
 (defn processor-outputs [processor] (cpp/cfaust.processor_outputs processor))
 (defn compiles "How many times libfaust has compiled a graph." [] (cpp/cfaust.compiles))
-(defn live-processors [] (cpp/cfaust.live_processor_count))
+(defn live-code
+  "How many pieces of compiled code exist, in use or cached."
+  []
+  (cpp/cfaust.live_code_count))
+(defn copy
+  "A new processor with fresh state that shares the code of `processor`, or nil
+  if that was freed."
+  [processor]
+  (let [id (cpp/cfaust.copy_processor processor)]
+    (when-not (zero? id) id)))
 
 (defn render
   "Renders frames offline with every input held at `input`. Returns one vector

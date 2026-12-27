@@ -59,18 +59,17 @@ namespace cfaust
   // it is silence.
   struct voice
   {
-    processor_ref owner; // keeps the machine code alive
+    code_ref owner; // keeps the machine code alive
     ::dsp *instance{ nullptr };
     std::vector<std::vector<float>> in, out;
     std::vector<float *> ip, op;
     std::vector<std::unique_ptr<param>> params;
 
-    voice(processor_ref p, int sr) : owner{ std::move(p) }
+    voice(code_ref c, int sr) : owner{ std::move(c) }
     {
       if(owner)
       {
-        instance = owner->llvm ? static_cast<::dsp *>(owner->llvm->createDSPInstance())
-                               : owner->interp->createDSPInstance();
+        instance = owner->instantiate();
         instance->init(sr);
         in.assign(instance->getNumInputs(), std::vector<float>(max_block));
         out.assign(instance->getNumOutputs(), std::vector<float>(max_block));
@@ -295,17 +294,17 @@ namespace cfaust
 
   // ---- control API (any thread but the audio thread) ----------------------------
 
-  inline void hand_over(processor_ref p)
+  inline void hand_over(code_ref c)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
-    voice *v = new voice{ std::move(p), eng.sr };
+    voice *v = new voice{ std::move(c), eng.sr };
     if(eng.newest) v->carry_params(*eng.newest);
     eng.newest = v;
     // A pending voice the audio side never took is still ours to free.
     delete eng.pending.exchange(v, std::memory_order_acq_rel);
     eng.collect_locked();
   }
-  inline void play_processor(long long id) { hand_over(get_processor(id)); }
+  inline void play_processor(long long id) { hand_over(get_processor(id)->owner); }
   inline void play_silence() { hand_over(nullptr); }
 
   inline int collect() { std::lock_guard<std::mutex> const l{ eng.control }; return eng.collect_locked(); }

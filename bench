@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Benchmark and soak; writes docs/benchmarks/<UTC time>.edn.
+# Usage: nix develop -c ./bench [recompiles]
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p docs/benchmarks
+out=docs/benchmarks/$(date -u +%Y-%m-%dT%H%M%SZ).edn
+{
+  echo ";; commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ' + changes')"
+  echo ";; cpu $(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -1), $(nproc) threads, $(uname -srm)"
+  echo ";; ${FAUST_PREFIX##*/} ${JANK%/bin/jank}, LANG=${LANG:-}, JANK_FLAGS=${JANK_FLAGS:-}"
+  ./dev cljn-faust.bench "${1:-200}"
+} | tee "$out.part"
+grep -qx 'bench done' "$out.part" || { echo "bench failed; see $out.part" >&2; exit 1; }
+mv -f "$out.part" "$out"
+echo "wrote $out"

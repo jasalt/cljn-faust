@@ -1,0 +1,15 @@
+;; commit 664491f + changes
+;; cpu AMD Ryzen 7 PRO 7840U w/ Radeon 780M Graphics, 8 threads, Linux 7.3.10-300.fc45.x86_64 x86_64
+;; i56w262ibvj24xjn2k6sjmbigm1g922s-faust-2.95.5 /nix/store/316awfhngyqjk4l8w29xpwl0dzz5pc7f-jank-git, LANG=en_US.UTF-8, JANK_FLAGS=
+{:bench :start, :rss-mb 336.88671875}
+{:bench :graph, :graph :small, :backend :llvm, :first-compile-ms 1348.557368, :median-compile-ms 28.869999, :render-10s-ms 1.052916, :times-real-time 9497.433793389027}
+{:bench :graph, :graph :small, :backend :interpreter, :first-compile-ms 13.971055, :median-compile-ms 13.166623, :render-10s-ms 22.644425, :times-real-time 441.60980020468617}
+{:bench :cached, :graph :small, :median-ms 0.03701}
+{:bench :graph, :graph :large, :backend :llvm, :first-compile-ms 343.387198, :median-compile-ms 196.486069, :render-10s-ms 21.787712, :times-real-time 458.97430625115663}
+{:bench :graph, :graph :large, :backend :interpreter, :first-compile-ms 135.518258, :median-compile-ms 129.756867, :render-10s-ms 501.345412, :times-real-time 19.94632794206163}
+{:bench :cached, :graph :large, :median-ms 0.156419}
+{:bench :edit-to-sound, :graph :small, :median-ms 36.544747, :worst-ms 108.898986}
+{:bench :edit-to-sound, :graph :large, :median-ms 217.196808, :worst-ms 350.949281}
+{:bench :soak, :recompiles 1000, :rss-mb-each-tenth [670.08984375 670.09765625 670.12890625 670.1640625 670.22265625 670.2734375 670.32421875 670.3671875 670.4296875 670.47265625], :live-code 32, :stats {:blocks 42339, :xruns 0, :swaps 1001, :bad-samples 0, :max-block-ms 0.390565, :live-voices 2, :audio-thread-frees 0}}
+{:bench :end, :rss-mb 648.2421875, :live-code 0}
+bench done

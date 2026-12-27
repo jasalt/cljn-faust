@@ -121,8 +121,13 @@ or LLVM.
 
 Compile time (first, repeat, cached), edit-to-sound time, render time relative to real time, worst
 block time, xruns, and memory per recompile. Always compare on the same graphs, and record machine,
-versions and locale. The first numbers are in the
-[backend ADR](docs/adr/2026-12-27-backend-roles.md).
+versions and locale. `nix develop -c ./bench [recompiles]` measures all of these and writes a file
+to `docs/benchmarks/`.
+
+First run, 2026-12-27, in the VM, for three saws, a resonant low-pass and a stereo reverb: compile
+196 ms (median), cached 0.2 ms, edit to start of crossfade 217 ms, rendering about 460 times faster
+than real time. 1000 recompiles while playing gave no xruns, a worst block of 0.4 ms (budget
+5.3 ms), and 0.4 MB of memory growth over the last 900.
 
 ## 6. Risks
 

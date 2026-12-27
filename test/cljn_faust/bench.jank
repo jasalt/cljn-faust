@@ -1,0 +1,88 @@
+(ns cljn-faust.bench
+  "Benchmarks and a recompile soak. Run with ./bench [recompiles]; prints one
+  EDN map per line."
+  (:require [cljn-faust.cache :as cache]
+            [cljn-faust.engine :as e]
+            [cljn-faust.lower :as l]
+            [cljn-faust.session :as s]
+            [cljn-faust.synth :as synth]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(defn ms [f] (cpp/cfaust_test.tic) (f) (cpp/cfaust_test.toc))
+(defn median [xs] (nth (sort xs) (quot (count xs) 2)))
+
+(defn small [k] {:inputs [] :outputs [[:* (+ 0.1 (* k 1.0e-5)) [:faust "os.osc" 440]]]})
+
+(defn large
+  "Three saws, a resonant low-pass and a stereo reverb. k makes it distinct."
+  [k]
+  (let [saw (fn [f] [:faust "os.sawtooth" f])
+        voice [:* 0.1 [:faust "fi.resonlp" [:slider "cutoff" 1200 50 8000 1] 2.0 1.0
+                       [:+ (saw (+ 110.0 (* k 0.001))) (saw 110.7) (saw 55.0)]]]
+        reverb [:faust "dm.zita_light" voice voice]]
+    {:inputs [] :outputs [[:out 0 reverb] [:out 1 reverb]]}))
+
+(defn bench-graph [label graph]
+  (doseq [backend [:llvm :interpreter]]
+    (let [times (mapv (fn [k] (ms #(s/free! (l/compile-graph (graph k) backend)))) (range 10))
+          p (l/compile-graph (graph 0) backend)]
+      (s/init! p 48000)
+      (cpp/cfaust.render p 48000 0.0)
+      (let [render (median (mapv (fn [_] (ms #(cpp/cfaust.render p 480000 0.0))) (range 3)))]
+        (s/free! p)
+        (prn {:bench :graph :graph label :backend backend
+              :first-compile-ms (first times) :median-compile-ms (median (rest times))
+              :render-10s-ms render :times-real-time (/ 10000.0 render)}))))
+  (s/free! (cache/compile-graph (graph 0)))
+  (prn {:bench :cached :graph label
+        :median-ms (median (mapv (fn [_] (ms #(s/free! (cache/compile-graph (graph 0))))) (range 20)))}))
+
+(defn wait-for-swap [n]
+  (when (< (:swaps (e/stats)) n)
+    (cpp/cfaust_test.sleep_ms 1)
+    (recur n)))
+
+(defn bench-edit
+  "From evaluating a changed definition until its crossfade begins."
+  [label graph]
+  (synth/play! {:name "bench" :graph (graph 100)})
+  (wait-for-swap 1)
+  (let [times (mapv (fn [k]
+                      (cpp/cfaust_test.sleep_ms 60)
+                      (let [n (:swaps (e/stats))]
+                        (ms #(do (synth/define! "bench" (:outputs (graph (+ 101 k))))
+                                 (wait-for-swap (inc n))))))
+                    (range 20))]
+    (prn {:bench :edit-to-sound :graph label :median-ms (median times) :worst-ms (reduce max times)})))
+
+(defn soak
+  "Recompiles and swaps a distinct large synth n times while it plays."
+  [n]
+  (e/reset-stats!)
+  (synth/play! {:name "soak" :graph (large 1000)})
+  (let [part (max 1 (quot n 10))
+        rss (mapv (fn [i]
+                    (dotimes [k part]
+                      (synth/define! "soak" (:outputs (large (+ 1001 k (* i part))))))
+                    (cpp/cfaust_test.rss_mb))
+                  (range 10))]
+    (prn {:bench :soak :recompiles (* 10 part) :rss-mb-each-tenth rss :live-code (s/live-code)
+          :stats (e/stats)})))
+
+(defn -main [& args]
+  (prn {:bench :start :rss-mb (cpp/cfaust_test.rss_mb)})
+  (bench-graph :small small)
+  (bench-graph :large large)
+  (e/reset-stats!)
+  (e/start-audio! :null 48000 256)
+  (bench-edit :small small)
+  (bench-edit :large large)
+  (synth/stop!)
+  (soak (if (seq args) (parse-long (first args)) 200))
+  (synth/stop!)
+  (cpp/cfaust_test.sleep_ms 100)
+  (e/stop-audio!)
+  (cache/clear!)
+  (prn {:bench :end :rss-mb (cpp/cfaust_test.rss_mb) :live-code (s/live-code)})
+  (println "bench done"))

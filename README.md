@@ -36,5 +36,6 @@ whole [Faust standard library](https://faustlibraries.grame.fr).
 ## Working on it
 
 - `nix develop -c ./run-tests` runs all tests.
+- `nix develop -c ./bench` measures compile times, rendering and memory.
 - [plan.md](plan.md): design and phases. [docs/adr](docs/adr/README.md): decisions and measurements.
 - [docs/gotchas.md](docs/gotchas.md): traps worth knowing before editing native code.

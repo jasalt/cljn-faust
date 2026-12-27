@@ -111,6 +111,8 @@ namespace. The window follows `play!`, `ctl!`, `stop!` and changed `defsynth`s.
 
 ## Working on it
 
+- `./verify affected` checks local edits; `./verify quick` runs session and graph tests. See [Testing](docs/testing.md) for full checks, timings and the test REPL.
+
 - `nix develop -c ./run-tests` runs all tests; `nix develop .#ui -c ./run-tests` includes the window.
 - `AOT=static nix develop -c ./dev <namespace>` builds a program in `target/` and runs it. It can
   still compile new sounds, but has no `eval`; `AOT=dynamic` has. Both need libfaust from the Nix

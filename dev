@@ -11,7 +11,8 @@ cd "$(dirname "$0")"
 : "${FAUST_PREFIX:?run inside the dev shell: nix develop}"
 : "${PORTAUDIO_PREFIX:?run inside the dev shell: nix develop}"
 # JANK_FLAGS: extra compiler flags, e.g. "-O2".
-flags=(${JANK_FLAGS:-} -I native -I test -I spikes
+read -ra extra <<< "${JANK_FLAGS:-}"
+flags=("${extra[@]}" -I native -I test -I spikes
   -I "$FAUST_PREFIX/include" -L "$FAUST_PREFIX/lib" -l faust
   -I "$PORTAUDIO_PREFIX/include" -L "$PORTAUDIO_PREFIX/lib" -l portaudio
 )
@@ -24,6 +25,14 @@ if [ -n "${QT_PREFIX:-}" ]; then
   modules+=":$qt_src"
 fi
 flags+=(--module-path "$modules")
+if [[ ${1:-} == --test-repl ]]; then
+  # Separate history and nREPL port from the live session. Paths are relative
+  # to this directory, so expose the same modules and include directories.
+  mkdir -p target/test-repl
+  for d in native test src examples spikes; do ln -sfnT "../../$d" "target/test-repl/$d"; done
+  cd target/test-repl
+  exec "$JANK" "${flags[@]}" repl
+fi
 if [ $# -eq 0 ]; then exec "$JANK" "${flags[@]}" repl; fi
 ns=$1
 shift

@@ -1,35 +1,64 @@
 #!/usr/bin/env bash
-# Run every test/cljn_faust/*_test.jank, or the ones named as arguments.
-# Each must print "<name> passed": the exit status alone isn't reliable.
-# Usage: nix develop -c ./run-tests [native-test ...]
-#        nix develop .#ui -c ./run-tests   also runs ui-test
-#        AOT=dynamic|static ... ./run-tests   tests compiled programs instead
+# Run all tests or named suites. See docs/testing.md.
 set -uo pipefail
-cd "$(dirname "$0")"
-# The locale regression needs a digit-grouping locale at startup.
+cd "$(dirname "$0")" || exit 1
 unset LC_ALL LC_NUMERIC
-export LANG=en_US.UTF-8
+export LANG=en_US.UTF-8 QT_QPA_PLATFORM=offscreen
+jobs=1
+if [[ ${1:-} == -j ]]; then
+  jobs=${2:-}
+  [[ $jobs == 1 || $jobs == 2 ]] || { echo 'usage: ./run-tests [-j 1|2] [name-test ...]' >&2; exit 2; }
+  shift 2
+fi
+# Keep AOT builds serial: memory and build directory ownership.
+[[ -z ${AOT:-} ]] || jobs=1
 tests=("$@")
-if [ ${#tests[@]} -eq 0 ]; then
+if (( ! ${#tests[@]} )); then
   for f in test/cljn_faust/*_test.jank; do
     n=$(basename "$f" .jank); tests+=("${n//_/-}")
   done
 fi
-failed=0
-export QT_QPA_PLATFORM=offscreen
 for t in "${tests[@]}"; do
+  [[ $t =~ ^[a-z0-9-]+-test$ && -f test/cljn_faust/${t//-/_}.jank ]] || { echo "unknown test: $t" >&2; exit 2; }
+done
+
+run_one() {
+  local t=$1 out code start=$EPOCHREALTIME
   echo "== $t"
-  if [ "$t" = ui-test ] && [ -z "${QT_PREFIX:-}" ]; then
-    echo "SKIPPED: ui-test needs nix develop .#ui"; continue
+  if [[ $t == ui-test && -z ${QT_PREFIX:-} ]]; then
+    echo 'SKIPPED: ui-test needs nix develop .#ui'; return 0
   fi
-  if [ "$t" = native-test ] && [ "${AOT:-}" = static ]; then
-    echo "SKIPPED: native-test needs eval, which static programs don't have"; continue
+  if [[ $t == native-test && ${AOT:-} == static ]]; then
+    echo "SKIPPED: native-test needs eval, which static programs don't have"; return 0
   fi
   out=$(timeout "${TEST_TIMEOUT:-300}" ./dev "cljn-faust.$t" 2>&1); code=$?
   printf '%s\n' "$out"
-  [ -z "${AOT:-}" ] || rm -rf "target/aot-$AOT/cljn-faust.$t" # about 90 MB each if dynamic
-  if [ $code -ne 0 ] || ! grep -qx "$t passed" <<<"$out"; then
-    echo "run-tests: $t failed (exit $code)" >&2; failed=1
+  [[ -z ${AOT:-} ]] || rm -rf "target/aot-$AOT/cljn-faust.$t"
+  LC_ALL=C awk -v t="$t" -v start="$start" -v end="$EPOCHREALTIME" 'BEGIN {printf "time %s %.2fs\n", t, end-start}'
+  # Static programs can exit successfully even when loading failed.
+  if (( code != 0 )) || ! grep -Fxq "$t passed" <<<"$out"; then
+    echo "run-tests: $t failed (exit $code)" >&2; return 1
   fi
+}
+
+# Only known offline suites can overlap. Everything else runs alone.
+parallel=() serial=()
+for t in "${tests[@]}"; do
+  case $jobs:$t in
+    2:session-test|2:graph-test|2:native-test|2:cache-test|2:sounds-test|2:swap-test) parallel+=("$t") ;;
+    *) serial+=("$t") ;;
+  esac
 done
-exit $failed
+failed=0
+if (( ${#parallel[@]} )); then
+  log=$(mktemp) || exit 1
+  trap 'rm -f "$log"' EXIT
+  for ((i=0; i<${#parallel[@]}; i+=2)); do
+    run_one "${parallel[i]}" >"$log" 2>&1 & pid=$!
+    if (( i+1 < ${#parallel[@]} )); then run_one "${parallel[i+1]}" || failed=1; fi
+    wait "$pid" || failed=1
+    cat "$log"
+  done
+fi
+for t in "${serial[@]}"; do run_one "$t" || failed=1; done
+exit "$failed"

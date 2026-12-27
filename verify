@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Fast local checks. See docs/testing.md for selection and cache invalidation.
+set -eo pipefail
+cd "$(dirname "$0")"
+mode=${1:-quick}
+if (( $# )); then shift; fi
+usage() { echo 'usage: ./verify [quick [name-test ...] | affected [path ...] | full | repl]' >&2; exit 2; }
+tests=()
+case $mode in
+  quick)
+    if (( $# )); then tests=("$@"); else tests=(session-test graph-test); fi ;;
+  full|repl) (( $# == 0 )) || usage ;;
+  affected)
+    # Explicit paths override Git discovery. Disable rename detection so both
+    # old and new paths are considered. Deleted tests require a full run.
+    if (( ! $# )); then
+      changed=$(git diff --name-only --no-renames HEAD --)
+      untracked=$(git ls-files --others --exclude-standard)
+      mapfile -t paths <<<"$changed"$'\n'"$untracked"
+    else paths=("$@"); fi
+    for path in "${paths[@]}"; do
+      path=${path#./}
+      case $path in
+        ''|docs/*|*.md|.jank-repl-history|.nrepl-port) continue ;;
+        src/cljn_faust/session.jank|native/cljn_faust/compiler.hpp) tests+=(session-test graph-test) ;;
+        src/cljn_faust/graph.jank|src/cljn_faust/lower.jank) tests+=(graph-test) ;;
+        src/cljn_faust/cache.jank) tests+=(cache-test) ;;
+        src/cljn_faust/sounds.jank|examples/example_synths.jank) tests+=(sounds-test) ;;
+        src/cljn_faust/synth.jank) tests+=(synth-test poly-test loop-test route-test) ;;
+        src/cljn_faust/ui.jank|native/cljn_faust/ui.hpp|examples/live_window.jank) tests+=(ui-test) ;;
+        src/cljn_faust/export.jank|native/cljn_faust/export.hpp|native/cljn_faust/export/*) tests+=(export-test clap-test) ;;
+        src/cljn_faust/engine.jank|native/cljn_faust/engine.hpp) tests+=(engine-test swap-test params-test loop-test poly-test route-test record-test warm-up-test) ;;
+        native/cljn_faust/recorder.hpp) tests+=(record-test) ;;
+        test/cljn_faust/*_test.jank)
+          if [[ ! -f $path ]]; then mode=full; break; fi
+          name=$(basename "$path" .jank); tests+=("${name//_/-}") ;;
+        *) echo "No mapping for $path; running full suite"; mode=full; break ;;
+      esac
+    done
+    if [[ $mode == full ]]; then tests=()
+    elif (( ${#tests[@]} )); then mapfile -t tests < <(printf '%s\n' "${tests[@]}" | sort -u)
+    else echo 'No mapped code changes; running quick checks'; tests=(session-test graph-test); fi ;;
+  *) usage ;;
+esac
+
+shell=default
+if [[ $mode == full || " ${tests[*]} " == *' ui-test '* ]]; then shell=ui; fi
+echo "verify: $mode ${tests[*]} ($shell)"
+# Use a Nix-managed profile, not a saved copy of the user's shell variables.
+# flake.nix currently depends only on the locked inputs, not project sources.
+export NIX_CONFIG="${NIX_CONFIG:-}"$'\nextra-experimental-features = nix-command flakes'
+key=$(sha256sum flake.nix flake.lock | sha256sum | cut -d' ' -f1)
+profile="$PWD/target/verify/$shell-$(uname -m)-$key"
+mkdir -p target/verify
+if [[ ! -e $profile || ${VERIFY_REFRESH:-0} == 1 ]]; then
+  nix print-dev-env --profile "$profile" ".#$shell" >/dev/null
+fi
+store_path=$(readlink -e "$profile")
+env_script=$(nix print-dev-env "$store_path")
+# Keep Nix's per-run temporary directories inside the ignored build tree.
+export TMPDIR="$PWD/target/verify"
+eval "$env_script"
+trap 'rmdir "$NIX_BUILD_TOP" 2>/dev/null || true' EXIT
+if [[ $mode == repl ]]; then
+  ./dev --test-repl
+  exit
+fi
+if [[ $shell == ui && -z ${QT_PREFIX:-} ]]; then echo 'Missing Qt environment' >&2; exit 1; fi
+./run-tests -j "${TEST_JOBS:-2}" "${tests[@]}"

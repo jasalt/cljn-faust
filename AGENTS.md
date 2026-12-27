@@ -23,6 +23,14 @@ bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
 ```
 
+## Verification
+
+Use `./verify affected` before committing or `./verify quick <name-test ...>` during edits.
+Run `./verify full` at milestones; check dynamic and static AOT for interop changes. See
+[docs/testing.md](docs/testing.md). Check `df -h /home` before Nix builds; in the VM prefix
+verification with `systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=0`.
+Use `./verify repl` for interactive tests, not the live audio REPL.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.

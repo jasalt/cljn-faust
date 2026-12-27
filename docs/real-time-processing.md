@@ -87,7 +87,9 @@ volatile pointer: default JIT 671/1372/2675; `-O2` JIT 70/121/231; dynamic 70/13
 The production search rejects exactly 0.5 and accepts the fixture just above it. For a repeating
 64-frame saw ramp it tracked 62 of 64 phases exactly. **Phases 62 and 63 picked phase 0**:
 coarse ties select the first offset and the fine scan cannot look left of zero. The fixture records
-this baseline, not a desired behaviour. See `cljn-faust-gk8`; audibility not tested. During initial
+this baseline, not a desired behaviour. See `cljn-faust-gk8`; audibility not tested.
+**Since fixed**, and the search made faster: see the [swap ADR](adr/2026-12-27-state-across-swaps.md). The
+measurements in this document are of the old search. During initial
 fixture development a failing JIT run hit the memory cap (exit 137); a standalone C++ run exposed
 the unexpected offsets. Do not infer the cause of the memory growth from this observation.
 

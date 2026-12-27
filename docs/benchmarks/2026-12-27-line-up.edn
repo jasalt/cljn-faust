@@ -1,0 +1,54 @@
+;; ./dev rt-kernels baseline with JANK_FLAGS=-O0, -O1, -O2; the first block is -O0
+;; 48fdb17 + changes, AMD Ryzen 7 PRO 7840U w/ Radeon 780M Graphics, 8 threads, Linux 7.3.10-300.fc45.x86_64 x86_64, VM
+{:kernel :direct :n 256 :runs 100000 :ns {:p50 1202 :p99 1243 :p999 10740 :max 66217} :checksum -91.8511991459}
+{:kernel :pointer :n 256 :runs 100000 :ns {:p50 1202 :p99 1242 :p999 7154 :max 84310} :checksum -91.8511991459}
+{:kernel :direct :n 1024 :runs 100000 :ns {:p50 4528 :p99 8376 :p999 14969 :max 110441} :checksum -28.574774663}
+{:kernel :pointer :n 1024 :runs 100000 :ns {:p50 4579 :p99 8527 :p999 41509 :max 170254} :checksum -28.574774663}
+{:kernel :old-line-up :n 1024 :runs 10000 :ns {:p50 313497 :p99 354464 :p999 1421476 :max 1903423} :checksum 18256328}
+{:kernel :line-up :n 1024 :runs 10000 :ns {:p50 159684 :p99 175054 :p999 852252 :max 1589055} :checksum 18256328}
+{:kernel :index-lead :n 2304 :runs 200 :ns {:p50 130157 :p99 142440 :p999 142451 :max 144496} :checksum 355398.266602}
+{:compare :sine :cases 1386 :moved 113 :acceptance-changed 0 :most-worse 2.83e-07 :most-better 0.0761}
+{:compare :saw :cases 1386 :moved 89 :acceptance-changed 0 :most-worse 2.04e-08 :most-better 0.353}
+{:compare :chord :cases 1386 :moved 1 :acceptance-changed 0 :most-worse 0 :most-better 0.14}
+{:compare :noisy-saw :cases 1386 :moved 3 :acceptance-changed 0 :most-worse 0 :most-better 0.0835}
+{:compare :noise :cases 1386 :moved 0 :acceptance-changed 0 :most-worse 0 :most-better 0}
+{:compare :quiet-saw :cases 1386 :moved 58 :acceptance-changed 10 :most-worse 0 :most-better 0.353}
+{:compare :dc-saw :cases 1386 :moved 125 :acceptance-changed 0 :most-worse 2.95e-06 :most-better 0.353}
+{:baseline :passed}
+{:gain :passed}
+; -O1
+{:seed 42 :lead-hash 3601262533 :warmup 1000}
+{:kernel :direct :n 256 :runs 100000 :ns {:p50 111 :p99 121 :p999 130 :max 15560} :checksum -91.8511991459}
+{:kernel :pointer :n 256 :runs 100000 :ns {:p50 120 :p99 121 :p999 231 :max 8977} :checksum -91.8511991459}
+{:kernel :direct :n 1024 :runs 100000 :ns {:p50 461 :p99 471 :p999 2144 :max 19697} :checksum -28.574774663}
+{:kernel :pointer :n 1024 :runs 100000 :ns {:p50 451 :p99 461 :p999 2074 :max 23003} :checksum -28.574774663}
+{:kernel :old-line-up :n 1024 :runs 10000 :ns {:p50 60946 :p99 70795 :p999 278840 :max 668944} :checksum 18256328}
+{:kernel :line-up :n 1024 :runs 10000 :ns {:p50 11903 :p99 18396 :p999 108195 :max 167949} :checksum 18256328}
+{:kernel :index-lead :n 2304 :runs 200 :ns {:p50 10911 :p99 16952 :p999 17052 :max 17073} :checksum 355398.266602}
+{:compare :sine :cases 1386 :moved 113 :acceptance-changed 0 :most-worse 2.83e-07 :most-better 0.0761}
+{:compare :saw :cases 1386 :moved 89 :acceptance-changed 0 :most-worse 2.04e-08 :most-better 0.353}
+{:compare :chord :cases 1386 :moved 1 :acceptance-changed 0 :most-worse 0 :most-better 0.14}
+{:compare :noisy-saw :cases 1386 :moved 3 :acceptance-changed 0 :most-worse 0 :most-better 0.0835}
+{:compare :noise :cases 1386 :moved 0 :acceptance-changed 0 :most-worse 0 :most-better 0}
+{:compare :quiet-saw :cases 1386 :moved 58 :acceptance-changed 10 :most-worse 0 :most-better 0.353}
+{:compare :dc-saw :cases 1386 :moved 125 :acceptance-changed 0 :most-worse 2.95e-06 :most-better 0.353}
+{:baseline :passed}
+{:gain :passed}
+; -O2
+{:seed 42 :lead-hash 3601262533 :warmup 1000}
+{:kernel :direct :n 256 :runs 100000 :ns {:p50 110 :p99 1002 :p999 1022 :max 47750} :checksum -91.8511991459}
+{:kernel :pointer :n 256 :runs 100000 :ns {:p50 120 :p99 121 :p999 230 :max 10551} :checksum -91.8511991459}
+{:kernel :direct :n 1024 :runs 100000 :ns {:p50 471 :p99 481 :p999 1813 :max 92666} :checksum -28.574774663}
+{:kernel :pointer :n 1024 :runs 100000 :ns {:p50 461 :p99 472 :p999 2314 :max 21522} :checksum -28.574774663}
+{:kernel :old-line-up :n 1024 :runs 10000 :ns {:p50 58180 :p99 67158 :p999 541020 :max 591877} :checksum 18256328}
+{:kernel :line-up :n 1024 :runs 10000 :ns {:p50 11602 :p99 26491 :p999 36730 :max 139576} :checksum 18256328}
+{:kernel :index-lead :n 2304 :runs 200 :ns {:p50 9999 :p99 14307 :p999 16843 :max 20589} :checksum 355398.266602}
+{:compare :sine :cases 1386 :moved 113 :acceptance-changed 0 :most-worse 2.83e-07 :most-better 0.0761}
+{:compare :saw :cases 1386 :moved 89 :acceptance-changed 0 :most-worse 2.04e-08 :most-better 0.353}
+{:compare :chord :cases 1386 :moved 1 :acceptance-changed 0 :most-worse 0 :most-better 0.14}
+{:compare :noisy-saw :cases 1386 :moved 3 :acceptance-changed 0 :most-worse 0 :most-better 0.0835}
+{:compare :noise :cases 1386 :moved 0 :acceptance-changed 0 :most-worse 0 :most-better 0}
+{:compare :quiet-saw :cases 1386 :moved 58 :acceptance-changed 10 :most-worse 0 :most-better 0.353}
+{:compare :dc-saw :cases 1386 :moved 125 :acceptance-changed 0 :most-worse 2.95e-06 :most-better 0.353}
+{:baseline :passed}
+{:gain :passed}

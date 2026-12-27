@@ -54,20 +54,47 @@ namespace cfaust
   constexpr int lead_frames = match_frames + 1280;
   constexpr int coarse = 4; // the first search uses sums of this many frames
 
-  // How alike two pieces are, -1 to 1, ignoring level and offset.
-  inline float likeness(float const *a, float const *b, int n)
+  // Sum of products, four at a time: that is what makes the search quick, also
+  // in the JIT's unoptimised code. n is a multiple of 4.
+  using float4 = float __attribute__((vector_size(16)));
+  inline float dot(float const *a, float const *b, int n)
   {
-    float sa = 0, sb = 0, aa = 0, bb = 0, ab = 0;
-    for(int i = 0; i < n; ++i)
+    float4 sum{}, x, y;
+    for(int i = 0; i < n; i += 4)
     {
-      float const x = a[i], y = b[i];
-      sa += x; sb += y; aa += x * x; bb += y * y; ab += x * y;
+      __builtin_memcpy(&x, a + i, sizeof x);
+      __builtin_memcpy(&y, b + i, sizeof y);
+      sum += x * y;
     }
+    return (sum[0] + sum[1]) + (sum[2] + sum[3]);
+  }
+
+  // What `likeness` needs to know of each piece by itself.
+  struct piece_stats
+  {
+    float sum{ 0 }, var{ 0 }; // var is n times the variance
+    piece_stats() = default;
+    piece_stats(float const *p, int n)
+    {
+      float4 s{}, q{}, x;
+      for(int i = 0; i < n; i += 4)
+      {
+        __builtin_memcpy(&x, p + i, sizeof x);
+        s += x;
+        q += x * x;
+      }
+      sum = (s[0] + s[1]) + (s[2] + s[3]);
+      var = (q[0] + q[1]) + (q[2] + q[3]) - sum * sum / float(n);
+    }
+  };
+
+  // How alike two pieces are, -1 to 1, ignoring level and offset.
+  inline float likeness(float const *a, piece_stats const &sa, float const *b, piece_stats const &sb, int n)
+  {
     float const k = 1.0f / float(n);
-    float const va = aa - sa * sa * k, vb = bb - sb * sb * k;
     // Too quiet to matter (about -80 dB), or NaN
-    if(!(va * k > 1e-8f && vb * k > 1e-8f)) return 0;
-    return (ab - sa * sb * k) / std::sqrt(va * vb);
+    if(!(sa.var * k > 1e-8f && sb.var * k > 1e-8f)) return 0;
+    return (dot(a, b, n) - sa.sum * sb.sum * k) / std::sqrt(sa.var * sb.var);
   }
 
   // An instrument playing in a slot. The bases are in this order so that the
@@ -89,6 +116,7 @@ namespace cfaust
     // The start, rendered in advance: per channel, and mixed for `line_up`.
     std::vector<std::vector<float>> lead;
     std::vector<float> lead_mix, lead_coarse;
+    std::vector<piece_stats> coarse_stats; // of the piece of lead_coarse at each offset
     int lead_pos{ 0 };
 
     // On the control thread, before the voice is handed over.
@@ -104,9 +132,17 @@ namespace cfaust
         for(size_t c = 0; c < out.size(); ++c) std::copy_n(out[c].data(), n, l[c].data() + at);
         for(int i = 0; i < n; ++i) lead_mix[at + i] = sample(0, i) + sample(1, i);
       }
+      index_lead();
+      lead = std::move(l);
+    }
+    // Prepares what `line_up` needs, from lead_mix.
+    void index_lead()
+    {
       lead_coarse.assign(lead_frames / coarse, 0.0f);
       for(int i = 0; i < lead_frames; ++i) lead_coarse[i / coarse] += lead_mix[i];
-      lead = std::move(l);
+      coarse_stats.clear();
+      for(int k = 0; k <= (lead_frames - match_frames) / coarse; ++k)
+        coarse_stats.emplace_back(lead_coarse.data() + k, match_frames / coarse);
     }
     void drop_lead() { lead.clear(); }
 
@@ -117,20 +153,35 @@ namespace cfaust
       if(lead.empty()) return;
       float sums[match_frames / coarse]{};
       for(int i = 0; i < match_frames; ++i) sums[i / coarse] += heard[i];
+      piece_stats const sums_stats(sums, match_frames / coarse), heard_stats(heard, match_frames);
+      auto const rough = [&](int k) {
+        return likeness(sums, sums_stats, lead_coarse.data() + k, coarse_stats[k], match_frames / coarse);
+      };
+      int const last = (lead_frames - match_frames) / coarse;
+      int near = 1;
+      float top = -1;
+      for(int k = 1; k < last; ++k)
+      {
+        float const l = rough(k);
+        if(l > top) { top = l; near = k; }
+      }
       int at = 0;
       float best = -1;
-      for(int k = 0; k <= (lead_frames - match_frames) / coarse; ++k)
-      {
-        float const l = likeness(sums, lead_coarse.data() + k, match_frames / coarse);
-        if(l > best) { best = l; at = k * coarse; }
-      }
-      int const from = std::max(0, at - coarse), to = std::min(lead_frames - match_frames, at + coarse);
-      best = -1;
-      for(int k = from; k <= to; ++k)
-      {
-        float const l = likeness(heard, lead_mix.data() + k, match_frames);
-        if(l > best) { best = l; at = k; }
-      }
+      auto const look_near = [&](int k) {
+        int const from = std::max(0, (k - 1) * coarse), to = std::min(last, k + 1) * coarse;
+        for(int i = from; i <= to; ++i)
+        {
+          float const *p = lead_mix.data() + i;
+          float const l = likeness(heard, heard_stats, p, { p, match_frames }, match_frames);
+          if(l > best) { best = l; at = i; }
+        }
+      };
+      look_near(near);
+      // At either end, only one side can be looked at. So an end that seems better
+      // is tried as well, not instead: it may be a tie with a place in between
+      // that has the exact match on its other side.
+      for(int k : { 0, last })
+        if(rough(k) > top) look_near(k);
       lead_pos = best > 0.5f ? at + match_frames : 0;
     }
 
@@ -274,7 +325,7 @@ namespace cfaust
     }
 
     // Returns true if a new voice took over. `lined_up` says whether another slot
-    // has already lined up a voice in this block: that takes a while (0.3 ms in
+    // has already lined up a voice in this block: that takes a while (0.2 ms in
     // the JIT), so others wait for the next block.
     bool next_voice(retire_queue<voice> &retired, int fade_frames, bool &lined_up)
     {

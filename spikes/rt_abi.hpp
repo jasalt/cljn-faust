@@ -86,7 +86,7 @@ namespace rt_abi
     for(auto &x : lead) x = next(seed);
     auto const *p = lead.data();
     struct { char const *name; score_fn f; } const all[] = {
-      { "cpp", &cfaust::likeness }, { "object", &object_entry }, { "typed", typed } };
+      { "cpp", &rt_probe::old_likeness }, { "object", &object_entry }, { "typed", typed } };
     for(auto const &k : all)
       for(int n : { 256, 1024 })
       {
@@ -95,7 +95,7 @@ namespace rt_abi
         float most = 0;
         for(int i = 0; i < 1024; ++i)
         {
-          float const want = cfaust::likeness(p, p + i, n), got = k.f(p, p + i, n);
+          float const want = rt_probe::old_likeness(p, p + i, n), got = k.f(p, p + i, n);
           differ += want != got;
           most = std::max(most, std::fabs(want - got));
         }

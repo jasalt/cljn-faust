@@ -128,7 +128,7 @@ namespace rt_worker
         print_trace(name, n);
         require(calls == 0 && syscalls == 0, "the kernel made a call");
         for(auto &w : watch) require(w.hits == 0, w.name);
-        require(result == cfaust::likeness(a.data(), b.data(), n), "score differs");
+        require(result == rt_probe::old_likeness(a.data(), b.data(), n), "score differs");
       };
       require(!GC_thread_is_registered(), "the worker is registered with the GC");
       one("first-call", 1024);
@@ -139,7 +139,7 @@ namespace rt_worker
     });
   }
 
-  // voice::line_up with the score behind a pointer; same result, checked below.
+  // voice::line_up before cljn-faust-1bk, with the score behind a pointer; same result, checked below.
   [[gnu::noinline]] inline int search(score_fn const volatile &score, cfaust::voice const &v, float const *heard)
   {
     using namespace cfaust;
@@ -193,7 +193,7 @@ namespace rt_worker
   {
     char const *load = busy ? "busy" : "none";
     launch([=] {
-      score_fn const volatile fs[] = { &cfaust::likeness, typed };
+      score_fn const volatile fs[] = { &rt_probe::old_likeness, typed };
       tally all[2]{};
       float const *p = lead->lead_mix.data();
       auto heard = [&](int i) { return p + (i * 7) % 1281; };
@@ -241,11 +241,11 @@ namespace rt_worker
   inline void check_search(score_fn typed)
   {
     cfaust::flush_denormals const ftz;
-    for(score_fn f : { score_fn(&cfaust::likeness), typed })
+    for(score_fn f : { score_fn(&rt_probe::old_likeness), typed })
       for(int i = 0; i <= 1280; ++i)
       {
-        lead->line_up(lead->lead_mix.data() + i);
-        require(search(f, *lead, lead->lead_mix.data() + i) == lead->lead_pos, "search differs from line_up");
+        float const *heard = lead->lead_mix.data() + i;
+        require(search(f, *lead, heard) == old_line_up(*lead, heard), "search differs from old_line_up");
       }
   }
 

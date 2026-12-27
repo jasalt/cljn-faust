@@ -57,12 +57,34 @@ at the beginning. The same 40 swaps then dip by less than 0.05 dB for both sound
 covers this; the engine before it dropped 7.9 and 11.5 dB in that test. The user listened again on
 the same sound card and found step 4 clean.
 
-- The search takes 0.33 ms (median) on the audio thread in the JIT, 0.06 ms with `-O2`. Only one
+- The search takes 0.16 ms (median) on the audio thread in the JIT, 0.012 ms with `-O2`. Only one
   slot per block does it; others wait for the next block.
 - `ctl!` during those first 48 ms is heard only after them. Before, it took one block.
 - Not lined up: sounds played by notes, sounds with inputs, and a first `play!`.
 - Sounds repeating slower than about 37.5 times a second, or not at all (noise, chords, rhythms),
   may still dip.
+
+### A faster search (cljn-faust-1bk, cljn-faust-gk8)
+
+The search recalculated five sums at every offset. Now those of the new version alone are prepared
+on the control thread for the coarse search, those of the heard sound are calculated once, and the
+rest is added four samples at a time. `./dev rt-kernels baseline`, 10,000 searches, in ms
+([data](../benchmarks/2026-12-27-line-up.edn)):
+
+| | Before, median / p99.9 | After, median / p99.9 |
+|---|---|---|
+| JIT | 0.313 / 1.421 | 0.160 / 0.852 |
+| JIT `-O2` | 0.058 / 0.541 | 0.012 / 0.037 |
+
+The old search could also choose a wrong place. If the coarse search preferred the very first or
+last offset, the exact match could be on the side it can't look at. A saw with a 64-frame period
+was up to 2 frames off; one with a 16-frame period could be rejected. Now the best place between
+the ends is always examined, and an end as well if it seems better. That costs up to 10 more
+full-length comparisons in the worst case.
+
+Compared with the old search on 9,702 synthetic cases (7 kinds of sound, 9 periods), 389 chose
+another offset. The correlation was then at most 0.000003 lower, and up to 0.35 higher. 10 cases
+that used to be rejected are now lined up, and none the other way round. Not judged by ear.
 
 ## Consequences
 

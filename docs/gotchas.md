@@ -69,3 +69,10 @@ Seen once: with a wrong Qt include path, loading `cljn-qt` reported `'QApplicati
 then the process grew to 6 GB and the kernel killed it (exit 137). Two small reproductions without
 Qt just failed normally, so the cause is unknown. To be safe when changing include paths, run under
 `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 ...`.
+
+## Wait for Qt's thread before a program ends
+
+`qt/stop!` in cljn-qt returns before Qt's thread has run its cleanup. In the JIT that thread may
+still be compiling while the main thread shuts LLVM down, which segfaults. Opening the window,
+closing it and exiting crashed 10 of 10 times; since `ui/close!` waits for `qt/running?` to become
+false, 0 of 10. Any future still running at exit may have the same problem; we haven't tested that.

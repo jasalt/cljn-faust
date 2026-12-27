@@ -14,8 +14,14 @@
             [cljn-qt.paint :as paint]
             [cljn-qt.ui :as qui]))
 
-(cpp/raw "#include <clocale>
-namespace cfaust { inline void classic_c_numbers() { std::setlocale(LC_NUMERIC, \"C\"); } }")
+(cpp/raw "#include <chrono>
+#include <clocale>
+#include <thread>
+namespace cfaust
+{
+  inline void classic_c_numbers() { std::setlocale(LC_NUMERIC, \"C\"); }
+  inline void sleep_10_ms() { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+}")
 
 (def state "What the controls show: {:synths [{:name :slot :params}]}." (atom {:synths []}))
 (def window "Widget ids of the open window, or nil." (atom nil))
@@ -154,5 +160,11 @@ namespace cfaust { inline void classic_c_numbers() { std::setlocale(LC_NUMERIC, 
   (when-let [{:keys [win]} @window]
     (reset! window nil)
     (qt/destroy! win)
-    (qt/stop!))
+    (qt/stop!)
+    ;; stop! returns before Qt's thread has cleaned up. A program that ends
+    ;; meanwhile can crash, as that thread may still be compiling code.
+    (loop [n 0]
+      (when (and (qt/running?) (< n 1000))
+        (cpp/cfaust.sleep_10_ms)
+        (recur (inc n)))))
   nil)

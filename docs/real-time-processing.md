@@ -1,6 +1,6 @@
 # Can ClojureNative run part of the audio callback?
 
-Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **Offline C++ baseline established; no audio-thread candidate tested.**
+Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **A typed kernel generated from Clojure forms passes the offline audit at `-O2`; nothing has run on an unregistered thread yet.**
 
 Can we write a numerical kernel in ClojureNative and call it from an ordinary, unregistered
 native thread with no dependency on the Clojure runtime, while matching C++ output and timing?
@@ -131,6 +131,73 @@ thread attachment, Var lookup, runtime dispatch, lazy compilation, throwing path
 initialization guards, locks and uninspectable callees. No casts between incompatible signatures.
 An unavailable inspection path is inconclusive, not a pass. If nothing qualifies, write the ADR
 now, mark downstream tasks blocked or superseded and retain C++.
+
+### Result, 2026-12-27: a plain `defn` no, a macro yes
+
+`spikes/rt_abi.jank` has `cfaust::likeness` in two ClojureNative versions, both run on the control
+thread only (compiler `5e6b01ef1`):
+
+- **object**: a `defn` using native types and `cpp/` operators. Its loop is unboxed, but the function
+  is still `extern "C" object_ref name(object_ref)`. Arguments and result go through a global struct.
+- **typed**: `defkernel` in `spikes/rt_kernel_macro.jank` turns a small set of Clojure forms (`let`,
+  `loop`/`recur`, `if`, arithmetic, `aget`, `sqrt`) into the text of one C++ function for `cpp/raw`,
+  with signature `float(float const *, float const *, int)`. The algorithm is written in Clojure
+  forms, but Clang compiles it as C++. ClojureNative's own function codegen is not involved.
+
+| Mode | object | typed |
+|---|---|---|
+| Default JIT | rejected | **inconclusive**: one callee not identified; about 1.3x C++ time |
+| JIT `-O2` | rejected | **eligible** for stage 3 |
+| Dynamic AOT `-O2` | rejected | **eligible** for stage 3 |
+| Static AOT `-O2` | rejected | **eligible** for stage 3 |
+
+**Why object is rejected.** The caller must pass and receive runtime objects, and the code reads the
+runtime's global `nil`. In the JIT there is also no code until the first call: `pin` returned false
+before it and true after. That first call compiles C++ under a lock.
+
+**What typed contains at `-O2`.** Its only call is `sqrtf`, as in the C++ `likeness`. The call is on
+the branch for a negative or NaN argument, which the variance check before it rules out. No GC,
+runtime, allocation, lock or thread-local access appears in the function. Both AOT programs are
+linked `BIND_NOW`, so the first call does not resolve a symbol. In the JIT, the call goes through a
+table whose slot already held the address of `sqrtf`.
+
+**Scores.** Typed equalled C++ in all 1024 offsets at both sizes, in all modes. Object differed in 286
+(256 samples) and 289 (1024), by at most 1.5e-8; it calls the `double` square root. Both passed
+`check_scores`, including exceptional inputs.
+
+**Time.** Range of five medians in ns, 100,000 calls each, clock reads included. [Raw
+EDN](benchmarks/2026-12-27-rt-abi.edn).
+
+| Mode | Samples | C++ | object | typed |
+|---|---:|---:|---:|---:|
+| Default JIT | 256 | 892-922 | 3627-3647 | 1162-1212 |
+| | 1024 | 3476-3497 | 14208-14338 | 4569-4618 |
+| JIT `-O2` | 256 | 180 | 181-190 | 180 |
+| | 1024 | 641-651 | 651-652 | 641-651 |
+| Dynamic AOT | 256 | 180 | 190 | 180 |
+| | 1024 | 650-651 | 661-662 | 651 |
+| Static AOT | 256 | 180 | 190-191 | 180-190 |
+| | 1024 | 651-681 | 661-691 | 651-671 |
+
+**Lifetime.** A search of the compiler's `jit` sources found no code that unloads compiled functions,
+so a pinned pointer should stay valid until exit. This is from reading, not from a test. Keep the
+rule: never redefine a kernel while its pointer is in use.
+
+**Not established.** Behaviour on an unregistered thread, allocation counts from working probes, and
+tail latency under GC or compilation. Only `likeness` was tried, not the gain loop, which writes
+through a pointer and needs a form `defkernel` does not have.
+
+To reproduce, in the dev shell (`mkdir -p /tmp/abi` first):
+
+```sh
+./dev rt-abi /tmp/abi
+JANK_FLAGS=-O2 ./dev rt-abi /tmp/abi
+AOT=dynamic ./dev rt-abi /tmp/abi   # the build peaked at 4.1 GB
+AOT=static ./dev rt-abi /tmp/abi
+objdump -D -b binary -m i386:x86-64 /tmp/abi/typed.bin   # up to the first ret
+objdump -d --disassemble=_ZN6rt_abi14typed_likenessEPKfS1_i target/aot-static/rt-abi/program
+JANK_FLAGS=-O2 ./dev rt-abi /tmp/abi 491 414   # sizes from objdump: names the JIT's callees
+```
 
 ## 3. Isolated native worker (`wly.3`)
 

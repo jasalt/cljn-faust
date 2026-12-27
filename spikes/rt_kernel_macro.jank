@@ -1,0 +1,53 @@
+(ns rt-kernel-macro
+  "A few Clojure forms as one typed C++ function, for the spike rt-abi.
+
+  Integers are int, other numbers are float. Bodies use let, if, loop/recur in
+  tail position, arithmetic, comparisons, and, aget and sqrt. Anything else is
+  an error when the macro runs."
+  (:require [clojure.string :as str]))
+
+(def infix {'+ "+" '- "-" '* "*" '/ "/" '< "<" '> ">" 'and "&&"})
+
+(defn expr [x]
+  (cond
+    (integer? x) (str x)
+    (number? x) (str "float(" x ")")
+    (symbol? x) (str x)
+    (seq? x)
+    (let [[op & args] x args (mapv expr args)]
+      (cond
+        (contains? infix op) (str "(" (str/join (str " " (get infix op) " ") args) ")")
+        (= op 'aget) (str (nth args 0) "[" (nth args 1) "]")
+        (= op 'sqrt) (str "std::sqrt(" (nth args 0) ")")
+        (= op 'float) (str "float(" (nth args 0) ")")
+        :else (throw (ex-info (str "not a kernel operation: " op) {:form x}))))
+    :else (throw (ex-info (str "not a kernel expression: " (pr-str x)) {:form x}))))
+
+(defn bindings [bs]
+  (str/join (map (fn [[n v]] (str "auto " n " = " (expr v) ";\n")) (partition 2 bs))))
+
+(defn tail
+  "Statements that return x. names are those of the enclosing loop."
+  [x names]
+  (let [op (when (seq? x) (first x))]
+    (cond
+      (= op 'let) (str "{\n" (bindings (nth x 1)) (tail (nth x 2) names) "}\n")
+      (= op 'loop) (str "{\n" (bindings (nth x 1)) "while(true)\n"
+                        (tail (nth x 2) (mapv first (partition 2 (nth x 1)))) "}\n")
+      (= op 'if) (str "{ if(" (expr (nth x 1)) ")\n" (tail (nth x 2) names)
+                      "else\n" (tail (nth x 3) names) "}\n")
+      (= op 'recur) (str "{\n"
+                         (str/join (map (fn [n v] (str "auto const next_" n " = " (expr v) ";\n")) names (rest x)))
+                         (str/join (map (fn [n] (str n " = next_" n ";\n")) names))
+                         "continue;\n}\n")
+      :else (str "return " (expr x) ";\n"))))
+
+(defn source [name params body]
+  (str "namespace rt_abi { inline float " name "("
+       (str/join ", " (map (fn [[n t]] (str t " " n)) params))
+       ")\n" (tail body []) "}\n"))
+
+(defmacro defkernel
+  "Defines rt_abi::name, returning float. params is [[name \"C++ type\"] ...]."
+  [name params body]
+  (list 'cpp/raw (source name params body)))

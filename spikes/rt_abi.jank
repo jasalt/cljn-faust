@@ -1,0 +1,57 @@
+(ns rt-abi
+  "Can a kernel written in ClojureNative have a native entry point?
+    ./dev rt-abi <existing directory for machine code> [object-size typed-size]
+  The sizes, in bytes from objdump, also resolve the calls of JIT code."
+  (:require [rt-kernel-macro :refer [defkernel]])
+  (:include "rt_abi.hpp"))
+
+;; cfaust::likeness, with native types and interop. Never returns a number, as
+;; that would box it.
+(defn object-likeness []
+  (let [a (cpp/.-a cpp/rt_abi.args)
+        b (cpp/.-b cpp/rt_abi.args)
+        n (cpp/.-n cpp/rt_abi.args)]
+    (loop [i (cpp/int 0)
+           sa (cpp/float 0.0) sb (cpp/float 0.0)
+           aa (cpp/float 0.0) bb (cpp/float 0.0) ab (cpp/float 0.0)]
+      (if (cpp/< i n)
+        (let [x (cpp/aget a i) y (cpp/aget b i)]
+          (recur (cpp/+ i (cpp/int 1))
+                 (cpp/+ sa x) (cpp/+ sb y)
+                 (cpp/+ aa (cpp/* x x)) (cpp/+ bb (cpp/* y y)) (cpp/+ ab (cpp/* x y))))
+        (let [k (cpp// (cpp/float 1.0) (cpp/float n))
+              va (cpp/- aa (cpp/* (cpp/* sa sa) k))
+              vb (cpp/- bb (cpp/* (cpp/* sb sb) k))
+              low (cpp/float 0.00000001)]
+          ;; Nested, as there is no cpp/&&
+          (if (cpp/> (cpp/* va k) low)
+            (if (cpp/> (cpp/* vb k) low)
+              (do (cpp/= (cpp/.-result cpp/rt_abi.args)
+                         (cpp// (cpp/- ab (cpp/* (cpp/* sa sb) k)) (cpp/std.sqrt (cpp/* va vb))))
+                  nil)
+              nil)
+            nil))))))
+
+(defkernel typed_likeness [[a "float const *"] [b "float const *"] [n "int"]]
+  (loop [i 0 sa 0.0 sb 0.0 aa 0.0 bb 0.0 ab 0.0]
+    (if (< i n)
+      (let [x (aget a i) y (aget b i)]
+        (recur (+ i 1) (+ sa x) (+ sb y) (+ aa (* x x)) (+ bb (* y y)) (+ ab (* x y))))
+      (let [k (/ 1.0 (float n))
+            va (- aa (* sa sa k))
+            vb (- bb (* sb sb k))]
+        (if (and (> (* va k) 0.00000001) (> (* vb k) 0.00000001))
+          (/ (- ab (* sa sb k)) (sqrt (* va vb)))
+          0.0)))))
+
+(defn -main [dir & [object-size typed-size]]
+  (println {:pinned-before-first-call (cpp/rt_abi.pin object-likeness)})
+  (object-likeness)
+  (when-not (cpp/rt_abi.pin object-likeness)
+    (throw (ex-info "no compiled entry point" {})))
+  ;; Uncaught, a C++ exception takes all memory in the JIT.
+  (try (cpp/rt_abi.run cpp/rt_abi.typed_likeness (cpp/cast cpp/std.string dir)
+                       (cpp/int (parse-long (or object-size "0")))
+                       (cpp/int (parse-long (or typed-size "0"))))
+       (catch cpp/std.exception e
+         (throw (ex-info (str (cpp/.what e)) {})))))

@@ -72,6 +72,13 @@ then the process grew to 6 GB and the kernel killed it (exit 137). Two small rep
 Qt just failed normally, so the cause is unknown. To be safe when changing include paths, run under
 `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 ...`.
 
+## An uncaught C++ exception uses up all memory in the JIT
+
+In ClojureNative `5e6b01ef1`, a `std::runtime_error` thrown by an included C++ function and not
+caught grew the process to its 4 GB cap within 8 s (exit 137), without printing the message. The same
+exception caught with `(catch cpp/std.exception e ...)` was fine. AOT not tested. **Do:** catch C++
+exceptions in `-main` and print `(cpp/.what e)`; use the memory cap above.
+
 ## Wait for Qt's thread before a program ends
 
 `qt/stop!` in cljn-qt returns before Qt's thread has run its cleanup. In the JIT that thread may

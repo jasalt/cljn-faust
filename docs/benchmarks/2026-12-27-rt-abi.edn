@@ -1,0 +1,154 @@
+{:clojurenative "5e6b01ef1",
+ :harness "spikes/rt_abi.jank, before its call-slot printing was added; kernels unchanged"
+ :cpu "Ryzen 7 PRO 7840U, Lima VM"
+ :workload :offline-control-thread, :probe-coverage :timing-only
+ :order "five rounds, rotating which version runs first"
+ :runs
+ {:default
+  [{:entry :cpp :n 256 :scores 1024 :differ 0 :largest 0}
+   {:entry :cpp :n 1024 :scores 1024 :differ 0 :largest 0}
+   {:entry :object :n 256 :scores 1024 :differ 286 :largest 1.49012e-08}
+   {:entry :object :n 1024 :scores 1024 :differ 289 :largest 7.45058e-09}
+   {:entry :typed :n 256 :scores 1024 :differ 0 :largest 0}
+   {:entry :typed :n 1024 :scores 1024 :differ 0 :largest 0}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 892 :p99 1202 :p999 7313 :max 34716} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 3487 :p99 5300 :p999 15991 :max 135097} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 3647 :p99 9238 :p999 24527 :max 646943} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 14208 :p99 21269 :p999 33183 :max 227203} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 1162 :p99 1213 :p999 10269 :max 48062} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 4569 :p99 8778 :p999 26682 :max 124467} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 3627 :p99 7574 :p999 15559 :max 68160} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 14276 :p99 22473 :p999 34326 :max 194231} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 1182 :p99 1222 :p999 7815 :max 29436} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 4618 :p99 8586 :p999 18394 :max 90542} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 892 :p99 1142 :p999 7584 :max 35898} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 3496 :p99 5179 :p999 14237 :max 52009} :checksum -28.574843877}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 1182 :p99 1263 :p999 8026 :max 53321} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 4618 :p99 10872 :p999 21400 :max 88239} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 922 :p99 1022 :p999 8185 :max 59623} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 3477 :p99 7815 :p999 14898 :max 74132} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 3647 :p99 7284 :p999 14978 :max 57450} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 14338 :p99 23025 :p999 41118 :max 185683} :checksum -28.5748457629}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 902 :p99 953 :p999 7304 :max 33033} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 3476 :p99 7654 :p999 13316 :max 61226} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 3627 :p99 8075 :p999 18836 :max 67128} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 14238 :p99 24195 :p999 48662 :max 534589} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 1212 :p99 1473 :p999 10510 :max 246389} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 4589 :p99 8136 :p999 13805 :max 80864} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 3627 :p99 5330 :p999 11141 :max 60957} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 14217 :p99 21822 :p999 40357 :max 360758} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 1172 :p99 1282 :p999 7265 :max 13315} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 4609 :p99 8005 :p999 14358 :max 56849} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 902 :p99 962 :p999 7855 :max 65364} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 3497 :p99 5261 :p999 19236 :max 92717} :checksum -28.574843877}]
+  :O2
+  [{:entry :cpp :n 256 :scores 1024 :differ 0 :largest 0}
+   {:entry :cpp :n 1024 :scores 1024 :differ 0 :largest 0}
+   {:entry :object :n 256 :scores 1024 :differ 286 :largest 1.49012e-08}
+   {:entry :object :n 1024 :scores 1024 :differ 289 :largest 7.45058e-09}
+   {:entry :typed :n 256 :scores 1024 :differ 0 :largest 0}
+   {:entry :typed :n 1024 :scores 1024 :differ 0 :largest 0}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 231 :p999 381 :max 102365} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 641 :p99 1442 :p999 4729 :max 981831} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 211 :p999 380 :max 10479} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 651 :p99 812 :p999 5530 :max 58001} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 181 :p999 360 :max 26511} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 641 :p99 831 :p999 6392 :max 63932} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 181 :p99 461 :p999 461 :max 33072} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 652 :p99 891 :p999 6132 :max 38754} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 190 :p999 361 :max 17964} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 662 :p999 5219 :max 19237} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 190 :p999 361 :max 18656} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 662 :p999 5300 :max 26109} :checksum -28.574843877}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 450 :p999 452 :max 72609} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 641 :p99 1433 :p999 6251 :max 81304} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 181 :p999 351 :max 73761} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 642 :p99 801 :p999 4911 :max 33464} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 260 :p999 371 :max 11091} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 652 :p99 672 :p999 4959 :max 15489} :checksum -28.5748457629}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 190 :p999 361 :max 10380} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 682 :p999 5310 :max 25668} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 191 :p999 371 :max 20749} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 652 :p99 711 :p999 5260 :max 12044} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 191 :p999 361 :max 21470} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 692 :p999 5330 :max 36690} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 200 :p999 380 :max 33243} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 651 :p99 671 :p999 6553 :max 52119} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 181 :p999 360 :max 44013} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 641 :p99 661 :p999 5831 :max 46568} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 191 :p999 371 :max 59313} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 642 :p99 671 :p999 5740 :max 62059} :checksum -28.574843877}]
+  :dynamic
+  [{:entry :cpp :n 256 :scores 1024 :differ 0 :largest 0}
+   {:entry :cpp :n 1024 :scores 1024 :differ 0 :largest 0}
+   {:entry :object :n 256 :scores 1024 :differ 286 :largest 1.49012e-08}
+   {:entry :object :n 1024 :scores 1024 :differ 289 :largest 7.45058e-09}
+   {:entry :typed :n 256 :scores 1024 :differ 0 :largest 0}
+   {:entry :typed :n 1024 :scores 1024 :differ 0 :largest 0}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 220 :p999 361 :max 13455} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 812 :p999 5821 :max 15901} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 241 :p999 381 :max 12844} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 661 :p99 871 :p999 5750 :max 17183} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 221 :p999 361 :max 19278} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 811 :p999 5832 :max 12815} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 241 :p999 381 :max 10921} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 661 :p99 881 :p999 6203 :max 18516} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 220 :p999 361 :max 30659} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 812 :p999 5721 :max 13325} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 220 :p999 361 :max 11622} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 812 :p999 6062 :max 29517} :checksum -28.574843877}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 221 :p999 361 :max 11352} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 821 :p999 5781 :max 21572} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 230 :p999 371 :max 19949} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 801 :p999 5720 :max 71497} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 240 :p999 381 :max 14407} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 662 :p99 882 :p999 5952 :max 22133} :checksum -28.5748457629}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 220 :p999 391 :max 21261} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 650 :p99 811 :p999 5710 :max 27082} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 240 :p999 381 :max 9708} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 661 :p99 853 :p999 5902 :max 11371} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 221 :p999 361 :max 19577} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 812 :p999 5921 :max 29666} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 241 :p999 381 :max 23204} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 661 :p99 872 :p999 5701 :max 11923} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 220 :p999 361 :max 16571} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 812 :p999 5851 :max 11912} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 220 :p999 361 :max 11542} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 811 :p999 5851 :max 18876} :checksum -28.574843877}]
+  :static
+  [{:entry :cpp :n 256 :scores 1024 :differ 0 :largest 0}
+   {:entry :cpp :n 1024 :scores 1024 :differ 0 :largest 0}
+   {:entry :object :n 256 :scores 1024 :differ 286 :largest 1.49012e-08}
+   {:entry :object :n 1024 :scores 1024 :differ 289 :largest 7.45058e-09}
+   {:entry :typed :n 256 :scores 1024 :differ 0 :largest 0}
+   {:entry :typed :n 1024 :scores 1024 :differ 0 :largest 0}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 381 :p999 1963 :max 211664} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 681 :p99 692 :p999 6553 :max 25168} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 191 :p99 201 :p999 380 :max 20759} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 671 :p99 691 :p999 6483 :max 29636} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 191 :p999 360 :max 25569} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 661 :p99 662 :p999 6042 :max 32132} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 191 :p99 301 :p999 1693 :max 58222} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 691 :p99 702 :p999 6983 :max 63380} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 181 :p99 191 :p999 371 :max 48993} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 652 :p99 662 :p999 5420 :max 55165} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 182 :p999 361 :max 69813} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 662 :p999 5521 :max 58652} :checksum -28.574843877}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 190 :p999 361 :max 50576} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 662 :p999 6552 :max 55836} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 181 :p999 361 :max 26090} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 662 :p999 5320 :max 44855} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 200 :p999 381 :max 24146} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 661 :p99 702 :p999 5170 :max 18415} :checksum -28.5748457629}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 191 :p999 361 :max 17714} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 663 :p999 5031 :max 13616} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 191 :p999 381 :max 14188} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 661 :p99 1383 :p999 5923 :max 286967} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 190 :p99 381 :p999 471 :max 59403} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 671 :p99 692 :p999 6582 :max 37862} :checksum -28.574843877}
+   {:kernel :object :n 256 :runs 100000 :ns {:p50 190 :p99 191 :p999 241 :max 39014} :checksum -91.8512420537}
+   {:kernel :object :n 1024 :runs 100000 :ns {:p50 661 :p99 672 :p999 6583 :max 39604} :checksum -28.5748457629}
+   {:kernel :typed :n 256 :runs 100000 :ns {:p50 180 :p99 190 :p999 361 :max 38002} :checksum -91.8512345189}
+   {:kernel :typed :n 1024 :runs 100000 :ns {:p50 651 :p99 662 :p999 6512 :max 46279} :checksum -28.574843877}
+   {:kernel :cpp :n 256 :runs 100000 :ns {:p50 180 :p99 190 :p999 361 :max 26901} :checksum -91.8512345189}
+   {:kernel :cpp :n 1024 :runs 100000 :ns {:p50 651 :p99 662 :p999 6733 :max 40677} :checksum -28.574843877}]}}

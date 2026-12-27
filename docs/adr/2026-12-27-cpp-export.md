@@ -13,6 +13,9 @@ empty. We saw that for an ill-typed box.
 
 - `cljn-faust.export/write-program!` writes one C++17 file: our own small versions of those three
   classes, Faust's generated class, and a `main` that renders a float WAV at 48 kHz.
+- For both programs and CLAP plugins, `export.jank` assembles the source from embedded templates
+  after releasing the compiler session. C++ handles `#embed`, Faust code generation, trial instrument
+  construction and checked file writes. The exported runtime remains standalone C++.
 - The box type is checked before generating, and the result must contain the class. Otherwise it
   throws and writes no file.
 - Parameters are given as `name=value`, with the same names and limits as `ctl!`.
@@ -33,6 +36,10 @@ with the LLVM backend:
 
 The test allows 1e-3. We didn't look into why pad and drums differ more. `ldd` shows only the C and
 C++ runtime libraries. The programs are 50 to 70 KB.
+
+After moving assembly to ClojureNative, all four program sources and six plugin sources were
+byte-identical to the previous JIT outputs in JIT, dynamic AOT and static AOT. Both export suites
+passed in each mode. This comparison did not measure export speed or test a DAW.
 
 ## Consequences
 

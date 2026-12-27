@@ -105,7 +105,7 @@
     (check "it is an instrument" (re-find #"feature instrument\ninputs 0 outputs 1 notes 1" info)))
 
   ;; Events
-  (check "the probe builds" (build! probe "probe" {:voices 2 :name "My \"probe\"" :id "org.example.probe"}))
+  (check "the probe builds" (build! probe "probe" {:voices 2 :name "My \"probe\"\n" :id "org.\\example.\tprobe"}))
   (check "name and id" (do (host! "probe" 10 10) (re-find #"id org.example.probe\nname My probe\n" (slurp-file (str dir "probe.txt")))))
   (host! "probe" 2000 1000 "on:100:50:1" "param:300:level:0.5" "off:700:50" "midi:1100:144:40:127" "midi:1200:128:40:0" "midi:1300:144:30:127" "midi:1400:176:123:0")
   (check "events apply at their exact frame"
@@ -132,7 +132,9 @@
   (println (slurp-file (str dir "nm.txt")))
 
   ;; Errors
-  (check "notes need a gate" (re-find #"gate" (or (error-of #(write-plugin! ex/bass (str dir "bad.cpp") {:voices 4})) "")))
+  (let [before (s/live-code)]
+    (check "notes need a gate" (re-find #"gate" (or (error-of #(write-plugin! ex/bass (str dir "bad.cpp") {:voices 4})) "")))
+    (check "failed export releases its trial processor" (= before (s/live-code))))
   (check "a bad voice count" (re-find #"1 to 64" (or (error-of #(write-plugin! organ (str dir "bad.cpp") {:voices 65})) "")))
   (check "neither writes a file" (= "" (slurp-file (str dir "bad.cpp"))))
   (check "an unwritable path" (re-find #"can't write" (or (error-of #(write-plugin! ex/bass "/nonexistent/x.cpp")) "")))

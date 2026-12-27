@@ -7,6 +7,18 @@
             [cljn-faust.session :as session])
   (:include "cljn_faust/export.hpp"))
 
+(defn header-part [text]
+  (str (->> (str/split-lines text)
+            (remove #(or (= % "#pragma once")
+                         (str/starts-with? % "#include <faust/")
+                         (str/starts-with? % "#include <cljn_faust/")))
+            (str/join "\n"))
+       "\n\n"))
+
+(defn common-source []
+  (str (header-part (str cpp/cfaust.base_text))
+       (header-part (str cpp/cfaust.params_text))))
+
 (defn write-program!
   "Writes a synth, or a graph, as one C++17 file and returns the path. The
   program renders a 48 kHz float WAV file:
@@ -16,10 +28,27 @@
   Check the licences that --info lists before you share it. Notes aren't
   supported: a gate is a parameter like any other."
   [synth path]
-  (let [g (graph/check (or (:graph synth) synth))]
-    (session/with-session
-      (cpp/cfaust.write_program (lower/lower-graph g) path))
+  (let [g (graph/check (or (:graph synth) synth))
+        dsp (session/with-session (str (cpp/cfaust.box_source (lower/lower-graph g))))]
+    (cpp/cfaust.write_text
+      path (str "// Made by cljn-faust. Build: c++ -O2 -std=c++17 <this file> -o synth\n"
+                "// Run ./synth --info for parameters and the licences of the Faust library code.\n"
+                (common-source) dsp "\n" (header-part (str cpp/cfaust.wav_text))))
     path))
+
+(defn quoted [s]
+  ;; Keep each metadata field in a single C++ string literal.
+  (str "\"" (str/replace s #"[\x00-\x1f\"\\]" "") "\""))
+
+(defn plugin-dsp [g notes]
+  (session/with-session
+    (let [box (lower/lower-graph g)
+          src (str (cpp/cfaust.box_source box))
+          trial (session/compile-box box :interpreter)]
+      (try
+        (cpp/cfaust.check_instrument trial notes)
+        [src (and (zero? notes) (pos? (session/processor-inputs trial)))]
+        (finally (session/free! trial))))))
 
 (defn write-plugin!
   "Writes a synth, or a graph, as the C++17 source of a CLAP plugin and returns
@@ -41,6 +70,16 @@
          id (or id (str "cljn-faust." (str/replace (or (:name synth) name) #"[^A-Za-z0-9]+" ".")))]
      (when-not (or (nil? voices) (and (integer? voices) (<= 1 voices 64)))
        (throw (ex-info "1 to 64 notes can sound at once" {:voices voices})))
-     (session/with-session
-       (cpp/cfaust.write_plugin (lower/lower-graph g) path name id (or voices 0)))
+     (let [notes (or voices 0)
+           [dsp effect?] (plugin-dsp g notes)]
+       (cpp/cfaust.write_text
+         path (str "// Made by cljn-faust. Needs the CLAP headers, https://github.com/free-audio/clap. Build:\n"
+                   "// c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -I clap/include <this file> -o synth.clap\n"
+                   "// Licences of the Faust library code are in the declare(...) lines below.\n"
+                   (common-source) (header-part (str cpp/cfaust.instrument_text)) dsp
+                   "\nstatic constexpr char const *plugin_name = " (quoted name) ";\n"
+                   "static constexpr char const *plugin_id = " (quoted id) ";\n"
+                   "static constexpr int note_count = " notes ";\n"
+                   "static constexpr bool plugin_is_effect = " effect? ";\n\n"
+                   (header-part (str cpp/cfaust.clap_text)))))
      path)))

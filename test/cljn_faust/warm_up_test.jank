@@ -1,8 +1,7 @@
 (ns cljn-faust.warm-up-test
   (:require [cljn-faust.engine :as e]
             [cljn-faust.sounds :as x]
-            [cljn-faust.synth :as y :refer [play! play-poly! note-on! stop!]])
-  (:include "cljn_faust/timer.hpp"))
+            [cljn-faust.synth :as y :refer [play! play-poly! note-on! stop!]]))
 
 (def failures (atom 0))
 (defn check [label ok]
@@ -77,8 +76,8 @@
     (e/set-warm-up! 1000)
     (e/start-audio! :null)
     (play! s)
-    (cpp/cfaust_test.sleep_ms 200)
-    (doseq [i (range 20)] (y/define! "warm/live" (echo (if (even? i) 0.11 0.1))) (cpp/cfaust_test.sleep_ms 30))
+    (cpp/jank.runtime.sleep 200)
+    (doseq [i (range 20)] (y/define! "warm/live" (echo (if (even? i) 0.11 0.1))) (cpp/jank.runtime.sleep 30))
     (stop!)
     (e/stop-audio!)
     (let [st (e/stats)]

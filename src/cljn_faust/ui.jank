@@ -13,7 +13,7 @@
             [cljn-qt.core :as qt]
             [cljn-qt.paint :as paint]
             [cljn-qt.ui :as qui])
-  (:include "cljn_faust/ui.hpp"))
+  (:include "clocale" "cmath"))
 
 (def state "What the controls show: {:synths [{:name :slot :params}]}." (atom {:synths []}))
 (def window "Widget ids of the open window, or nil." (atom nil))
@@ -137,7 +137,7 @@
     (qt/set! (qt/app) :quit-on-last-window-closed false)
     ;; Qt adopts the user's locale, but C code that reads numbers must not see
     ;; a decimal comma.
-    (cpp/cfaust.classic_c_numbers))
+    (cpp/std.setlocale cpp/LC_NUMERIC "C"))
   ;; With synths playing, the first window can take longer than the usual 5 s.
   (binding [qt/*gui-timeout-ms* 60000]
     (qt/gui (fn []
@@ -157,6 +157,6 @@
     ;; meanwhile can crash, as that thread may still be compiling code.
     (loop [n 0]
       (when (and (qt/running?) (< n 1000))
-        (cpp/cfaust.sleep_10_ms)
+        (cpp/jank.runtime.sleep 10)
         (recur (inc n)))))
   nil)

@@ -1,7 +1,7 @@
 (ns cljn-faust.loop-test
-  (:require [cljn-faust.engine :as e]
-            [cljn-faust.synth :as y :refer [defsynth play! play-poly! loop! steps set-tempo! notes-off! stop!]])
-  (:include "cljn_faust/timer.hpp"))
+  (:require [cljn-faust.timer :as timer]
+            [cljn-faust.engine :as e]
+            [cljn-faust.synth :as y :refer [defsynth play! play-poly! loop! steps set-tempo! notes-off! stop!]]))
 
 (def failures (atom 0))
 (defn check [label ok]
@@ -142,13 +142,12 @@
   (e/start-audio! :null)
   (e/reset-stats!)
   (play-poly! probe 8)
-  (let [b0 (e/beat)]
-    (cpp/cfaust_test.tic)
+  (let [b0 (e/beat) start (timer/now-ns)]
     (dotimes [i 60]
       (loop! probe 4 (steps 4 [60 [62 (+ 40 i)] #{50 54 57} [70 71 72 73]]))
       (y/define! (:name probe) [:* (+ 0.1 (* i 0.001)) [:slider "gate" 0 0 1 1] [:/ [:slider "note" 0 0 127 1] 1000.0]])
-      (cpp/cfaust_test.sleep_ms 20))
-    (let [beats (- (e/beat) b0) ms (cpp/cfaust_test.toc) st (e/stats)]
+      (cpp/jank.runtime.sleep 20))
+    (let [beats (- (e/beat) b0) ms (timer/elapsed-ms start) st (e/stats)]
       (println "    beats" beats "in ms" ms (pr-str st))
       (check "the clock keeps real time" (< (abs (- beats (* 4 (/ ms 1000.0)))) 0.1))
       (check "60 new loops and synths: no xruns" (and (zero? (:xruns st)) (zero? (:bad-samples st)) (zero? (:audio-thread-frees st))))))

@@ -5,8 +5,7 @@
   (:require [cljn-faust.synth :refer [play! stop! start-audio! stop-audio!]]
             [cljn-faust.ui :as ui]
             [cljn-qt.core :as qt]
-            [example-synths :as ex])
-  (:include "cljn_faust/timer.hpp"))
+            [example-synths :as ex]))
 
 (defn -main [& args]
   (start-audio! (if (= "null" (first args)) :null :portaudio))
@@ -14,8 +13,8 @@
   (play! ex/pad)
   (let [win (ui/open!)]
     (while (qt/get win :visible)
-      (cpp/cfaust_test.sleep_ms 200)))
+      (cpp/jank.runtime.sleep 200)))
   (stop!)
-  (cpp/cfaust_test.sleep_ms 200)
+  (cpp/jank.runtime.sleep 200)
   (ui/close!)
   (stop-audio!))

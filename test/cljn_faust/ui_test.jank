@@ -1,5 +1,6 @@
 (ns cljn-faust.ui-test
-  (:require [clojure.string :as str]
+  (:require [cljn-faust.timer :as timer]
+            [clojure.string :as str]
             [cljn-faust.engine :as e]
             [cljn-faust.sounds :as x]
             [cljn-faust.synth :as y :refer [defsynth play! ctl! stop! params]]
@@ -8,7 +9,7 @@
             [cljn-qt.test :as t]
             [cljn-qt.ui :as qui]
             [example-synths :as ex])
-  (:include "cljn_faust/ui_check.hpp" "cljn_faust/timer.hpp"))
+  (:include "clocale"))
 
 (def failures (atom 0))
 (defn check [label ok]
@@ -25,7 +26,7 @@
   (loop [n 0]
     (cond (f) true
           (= n 150) false
-          :else (do (cpp/cfaust_test.sleep_ms 20) (recur (inc n))))))
+          :else (do (cpp/jank.runtime.sleep 20) (recur (inc n))))))
 (defn widget [n] (qt/find (:win @ui/window) n))
 (defn value [synth path] (:value (first (filter (fn [p] (= path (:path p))) (params synth)))))
 
@@ -43,12 +44,10 @@
   ;; The slowest first window: widgets of all kinds at once, nothing compiled yet
   (play! ex/bass)
   (play! ex/pad)
-  (cpp/cfaust_test.tic)
-  (ui/open!)
-  (println "    first window ms" (cpp/cfaust_test.toc))
+  (println "    first window ms" (timer/measure-ms (ui/open!)))
   (check "the window opens with synths already playing" (and (widget "cutoff-slider") (widget "room-slider")))
   (stop!)
-  (check "Qt leaves the decimal point alone" (= "." (str (cpp/cfaust_test.decimal_point))))
+  (check "Qt leaves the decimal point alone" (= "." (str (cpp/.-decimal_point (cpp/* (cpp/std.localeconv))))))
   (check "controls go when all synths stop" (eventually #(nil? (widget "cutoff-slider"))))
 
   (play! tone)
@@ -95,8 +94,9 @@
                               [:* [:slider "a" 0.1 0 1 0.001] (x/lowpass [:slider "b" 900 50 5000 1] (x/saw [:slider "c" 220 50 5000 1]))])))
   (check "many swaps end with the right controls" (eventually #(and (widget "a-slider") (nil? (widget "freq-slider")))))
   (println "    renders" (pr-str (qui/stats (:mount @ui/window))))
-  (qt/gui (fn [] (cpp/cfaust_test.tic) (dotimes [_ 50] (ui/tick!)) (println "    tick ms" (/ (cpp/cfaust_test.toc) 50.0))
-            (cpp/cfaust_test.tic) (dotimes [_ 50] (ui/draw-scope 0 500 120)) (println "    scope ms" (/ (cpp/cfaust_test.toc) 50.0))))
+  (qt/gui (fn []
+            (println "    tick ms" (/ (timer/measure-ms (dotimes [_ 50] (ui/tick!))) 50.0))
+            (println "    scope ms" (/ (timer/measure-ms (dotimes [_ 50] (ui/draw-scope 0 500 120))) 50.0))))
 
   (qt/set! (:win @ui/window) :visible false)
   (check "open! shows a closed window again" (do (ui/open!) (qt/get (:win @ui/window) :visible)))

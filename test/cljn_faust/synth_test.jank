@@ -2,8 +2,7 @@
   (:require [cljn-faust.cache :as cache]
             [cljn-faust.engine :as e]
             [cljn-faust.session :as s]
-            [cljn-faust.synth :refer [defsynth play! ctl! stop! params playing]])
-  (:include "cljn_faust/timer.hpp"))
+            [cljn-faust.synth :refer [defsynth play! ctl! stop! params playing]]))
 
 (def failures (atom 0))
 
@@ -75,9 +74,9 @@
       (defsynth saw [freq 110 cutoff [1200 50 8000] amp [0.3 0 1]]
         [:* amp [:faust (str "fi.lowpass(" q ")") cutoff [:faust "os.sawtooth" freq]]]))
     (ctl! saw :freq (+ 110 k))
-    (cpp/cfaust_test.sleep_ms 100))
+    (cpp/jank.runtime.sleep 100))
   (stop!)
-  (cpp/cfaust_test.sleep_ms 50)
+  (cpp/jank.runtime.sleep 50)
   (e/stop-audio!)
   (let [st (e/stats)]
     (println "null driver:" st)

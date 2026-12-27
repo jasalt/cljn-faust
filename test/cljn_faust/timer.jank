@@ -1,0 +1,20 @@
+(ns cljn-faust.timer
+  "Monotonic time for tests and benchmarks."
+  (:include "time.h"))
+
+(defn now-ns []
+  (let [t (cpp/timespec.)]
+    (when-not (zero? (cpp/clock_gettime cpp/CLOCK_MONOTONIC (cpp/& t)))
+      (throw (ex-info "can't read monotonic clock" {})))
+    (+ (* 1000000000 (cpp/.-tv_sec t)) (cpp/.-tv_nsec t))))
+
+(defn elapsed-ms [start]
+  (* 1.0e-6 (- (now-ns) start)))
+
+;; Force both functions through the JIT before the first timed interval.
+(elapsed-ms (now-ns))
+
+(defmacro measure-ms [& body]
+  `(let [start# (now-ns)]
+     ~@body
+     (elapsed-ms start#)))

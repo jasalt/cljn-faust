@@ -4,7 +4,7 @@
             [cljn-faust.session :as s]
             [cljn-faust.sounds :as x]
             [example-synths :as ex])
-  (:include "cljn_faust/timer.hpp"))
+  (:include "cmath"))
 
 (def failures (atom 0))
 (defn check [label ok]

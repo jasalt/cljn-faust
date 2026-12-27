@@ -1,8 +1,9 @@
 (ns cljn-faust.graph-test
-  (:require [cljn-faust.graph :as g]
+  (:require [cljn-faust.timer :as timer]
+            [cljn-faust.graph :as g]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s])
-  (:include "cljn_faust/compiler.hpp" "cljn_faust/timer.hpp"))
+  (:include "cljn_faust/compiler.hpp"))
 
 (def failures (atom 0))
 
@@ -124,9 +125,7 @@
                   (let [p (l/compile-graph {:inputs [] :outputs outs})]
                     (s/init! p 48000)
                     (s/render p 480 0.0)
-                    (cpp/cfaust_test.tic)
-                    (cpp/cfaust.render p 480000 0.0)
-                    (let [ms (cpp/cfaust_test.toc)] (s/free! p) ms)))
+                    (let [ms (timer/measure-ms (cpp/cfaust.render p 480000 0.0))] (s/free! p) ms)))
         both [[:out 0 reverb] [:out 1 reverb]]
         one (time-ms [[:out 0 reverb]])
         two (time-ms both)
@@ -137,10 +136,10 @@
 
   ;; Sharing: 2^depth paths, depth distinct expressions
   (doseq [depth [8 18]]
-    (cpp/cfaust_test.tic)
-    (let [e (reduce (fn [e _] [:sin [:+ e e]]) :x (range depth))
+    (let [start (timer/now-ns)
+          e (reduce (fn [e _] [:sin [:+ e e]]) :x (range depth))
           p (l/compile-graph (mono e))]
-      (let [ms (cpp/cfaust_test.toc)]
+      (let [ms (timer/elapsed-ms start)]
         (check (str "shared expression nested " depth " deep compiles in " ms " ms") (< ms 1000)))
       (s/free! p)))
   (check "no compiled code leaked" (zero? (s/live-code)))

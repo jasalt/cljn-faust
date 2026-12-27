@@ -1,8 +1,8 @@
 (ns cljn-faust.cache-test
-  (:require [cljn-faust.cache :as c]
+  (:require [cljn-faust.timer :as timer]
+            [cljn-faust.cache :as c]
             [cljn-faust.engine :as e]
-            [cljn-faust.session :as s])
-  (:include "cljn_faust/timer.hpp"))
+            [cljn-faust.session :as s]))
 
 (def failures (atom 0))
 
@@ -79,8 +79,7 @@
   (c/set-limit! 32)
   (let [g {:inputs [] :outputs [[:faust "fi.lowpass(2)" 900 [:faust "os.sawtooth" 110]]]}]
     (dotimes [_ 3]
-      (cpp/cfaust_test.tic)
-      (let [p (c/compile-graph g) ms (cpp/cfaust_test.toc)]
+      (let [start (timer/now-ns) p (c/compile-graph g) ms (timer/elapsed-ms start)]
         (println "compile-graph ms" ms)
         (s/free! p))))
   (c/clear!)

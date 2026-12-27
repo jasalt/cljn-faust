@@ -2,8 +2,7 @@
   "Pass a number of seconds to run the hot-swap part for longer."
   (:require [cljn-faust.engine :as e]
             [cljn-faust.lower :as l]
-            [cljn-faust.session :as s])
-  (:include "cljn_faust/timer.hpp"))
+            [cljn-faust.session :as s]))
 
 (def failures (atom 0))
 
@@ -82,9 +81,9 @@
     (check "capture while running is an error" (some? (error-of #(e/capture 1))))
     (dotimes [k swaps]
       (play-graph! (synth k))
-      (cpp/cfaust_test.sleep_ms 200))
+      (cpp/jank.runtime.sleep 200))
     (e/silence! 0)
-    (cpp/cfaust_test.sleep_ms 100)
+    (cpp/jank.runtime.sleep 100)
     (e/stop-audio!)
     (let [st (e/stats)]
       (println "null driver:" st)

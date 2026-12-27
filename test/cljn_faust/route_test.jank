@@ -3,8 +3,7 @@
             [cljn-faust.engine :as e]
             [cljn-faust.session :as s]
             [cljn-faust.sounds :as x]
-            [cljn-faust.synth :as y :refer [defsynth play! play-poly! note-on! note-off! route! ctl! stop!]])
-  (:include "cljn_faust/timer.hpp"))
+            [cljn-faust.synth :as y :refer [defsynth play! play-poly! note-on! note-off! route! ctl! stop!]]))
 
 (def failures (atom 0))
 (defn check [label ok]
@@ -99,10 +98,10 @@
   (dotimes [k 60]
     (note-on! keys1 (+ 50 (mod k 12)))
     (case (mod k 3) 0 (route! keys1 room) 1 (route! keys1 double-it) 2 (route! keys1))
-    (cpp/cfaust_test.sleep_ms 15)
+    (cpp/jank.runtime.sleep 15)
     (note-off! keys1 (+ 50 (mod k 12))))
   (stop!)
-  (cpp/cfaust_test.sleep_ms 50)
+  (cpp/jank.runtime.sleep 50)
   (e/stop-audio!)
   (let [st (e/stats)]
     (println "null driver:" st)

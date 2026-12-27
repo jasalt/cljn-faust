@@ -1,7 +1,7 @@
 (ns cljn-faust.record-test
   (:require [cljn-faust.engine :as e]
             [cljn-faust.synth :as y :refer [defsynth play! stop! record! stop-recording!]])
-  (:include "cljn_faust/record_check.hpp" "cljn_faust/export_check.hpp" "cljn_faust/timer.hpp"))
+  (:include "cljn_faust/record_check.hpp" "cljn_faust/export_check.hpp"))
 
 (def failures (atom 0))
 (defn check [label ok]
@@ -44,7 +44,7 @@
   (record! file)
   (e/reset-stats!)
   (e/start-audio! :null)
-  (cpp/cfaust_test.sleep_ms 3000)
+  (cpp/jank.runtime.sleep 3000)
   (e/stop-audio!)
   (let [scope (e/scope 4096)
         r (stop-recording!)

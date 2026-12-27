@@ -1,14 +1,25 @@
 (ns cljn-faust.bench
   "Benchmarks and a recompile soak. Run with ./bench [recompiles]; prints one
   EDN map per line."
-  (:require [cljn-faust.cache :as cache]
+  (:require [cljn-faust.timer :as timer]
+            [cljn-faust.cache :as cache]
             [cljn-faust.engine :as e]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
             [cljn-faust.synth :as synth])
-  (:include "cljn_faust/timer.hpp"))
+  (:include "cljn_faust/compiler.hpp" "fstream" "unistd.h"))
 
-(defn ms [f] (cpp/cfaust_test.tic) (f) (cpp/cfaust_test.toc))
+(defn rss-mb
+  "Resident memory in MiB on Linux. procfs reports zero file size, so don't use slurp."
+  []
+  (let [file (cpp/std.ifstream. "/proc/self/statm")
+        line (cpp/std.string.)]
+    (cpp/std.getline file line)
+    (if-let [[_ pages] (re-find #"^\d+\s+(\d+)" (str line))]
+      (/ (* (parse-long pages) (cpp/getpagesize)) 1048576.0)
+      0.0)))
+
+(defn ms [f] (timer/measure-ms (f)))
 (defn median [xs] (nth (sort xs) (quot (count xs) 2)))
 
 (defn small [k] {:inputs [] :outputs [[:* (+ 0.1 (* k 1.0e-5)) [:faust "os.osc" 440]]]})
@@ -39,7 +50,7 @@
 
 (defn wait-for-swap [n]
   (when (< (:swaps (e/stats)) n)
-    (cpp/cfaust_test.sleep_ms 1)
+    (cpp/jank.runtime.sleep 1)
     (recur n)))
 
 (defn bench-edit
@@ -48,7 +59,7 @@
   (synth/play! {:name "bench" :graph (graph 100)})
   (wait-for-swap 1)
   (let [times (mapv (fn [k]
-                      (cpp/cfaust_test.sleep_ms 60)
+                      (cpp/jank.runtime.sleep 60)
                       (let [n (:swaps (e/stats))]
                         (ms #(do (synth/define! "bench" (:outputs (graph (+ 101 k))))
                                  (wait-for-swap (inc n))))))
@@ -64,13 +75,13 @@
         rss (mapv (fn [i]
                     (dotimes [k part]
                       (synth/define! "soak" (:outputs (large (+ 1001 k (* i part))))))
-                    (cpp/cfaust_test.rss_mb))
+                    (rss-mb))
                   (range 10))]
     (prn {:bench :soak :recompiles (* 10 part) :rss-mb-each-tenth rss :live-code (s/live-code)
           :stats (e/stats)})))
 
 (defn -main [& args]
-  (prn {:bench :start :rss-mb (cpp/cfaust_test.rss_mb)})
+  (prn {:bench :start :rss-mb (rss-mb)})
   (bench-graph :small small)
   (bench-graph :large large)
   (e/reset-stats!)
@@ -80,8 +91,8 @@
   (synth/stop!)
   (soak (if (seq args) (parse-long (first args)) 200))
   (synth/stop!)
-  (cpp/cfaust_test.sleep_ms 100)
+  (cpp/jank.runtime.sleep 100)
   (e/stop-audio!)
   (cache/clear!)
-  (prn {:bench :end :rss-mb (cpp/cfaust_test.rss_mb) :live-code (s/live-code)})
+  (prn {:bench :end :rss-mb (rss-mb) :live-code (s/live-code)})
   (println "bench done"))

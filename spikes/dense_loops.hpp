@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cljn_faust/engine.hpp>
-#include <cljn_faust/timer.hpp>
 namespace cfaust_test
 {
   // Renders `minutes` in pieces and compares each rise from silence with

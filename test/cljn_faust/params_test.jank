@@ -1,8 +1,7 @@
 (ns cljn-faust.params-test
   (:require [cljn-faust.engine :as e]
             [cljn-faust.lower :as l]
-            [cljn-faust.session :as s])
-  (:include "cljn_faust/timer.hpp"))
+            [cljn-faust.session :as s]))
 
 (def failures (atom 0))
 
@@ -75,7 +74,7 @@
   (dotimes [k 10]
     (dotimes [j 200] (e/ctl! 0 :a (* j 0.005)))
     (play-graph! [:* (+ 0.1 (* k 0.01)) (slider "a" 0.1)])
-    (cpp/cfaust_test.sleep_ms 20))
+    (cpp/jank.runtime.sleep 20))
   (e/stop-audio!)
   (let [st (e/stats)]
     (println "null driver:" st)

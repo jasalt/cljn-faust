@@ -2,10 +2,11 @@
   "Cost of loops whose notes start at many different times, and accuracy of note
   times at a tempo that isn't a whole number of frames per beat.
     nix develop -c ./dev dense-loops"
-  (:require [cljn-faust.engine :as e]
+  (:require [cljn-faust.timer :as timer]
+            [cljn-faust.engine :as e]
             [cljn-faust.sounds :as x]
             [cljn-faust.synth :as y :refer [play-poly! loop! set-tempo! stop!]])
-  (:include "dense_loops.hpp" "cljn_faust/timer.hpp"))
+  (:include "dense_loops.hpp"))
 
 (defn organ [i]
   (y/define! (str "dense/organ" i)
@@ -26,9 +27,7 @@
       (when shift (loop! s 4 (notes i shift)))))
   (cpp/cfaust.capture 48000 block)
   (e/reset-stats!)
-  (cpp/cfaust_test.tic)
-  (cpp/cfaust.capture 960000 block)
-  (let [ms (cpp/cfaust_test.toc) st (e/stats)]
+  (let [ms (timer/measure-ms (cpp/cfaust.capture 960000 block)) st (e/stats)]
     (println (pr-str {:synths synths :shift shift :block block
                       :cpu-percent (/ (int (* 1000 (/ ms 20000.0))) 10.0)
                       :worst-ms (:max-block-ms st)

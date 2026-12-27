@@ -3,7 +3,6 @@
 
 #include <cljn_faust/engine.hpp>
 #include <cljn_faust/export_check.hpp>
-#include <cljn_faust/timer.hpp>
 #include <filesystem>
 namespace cfaust_test
 {

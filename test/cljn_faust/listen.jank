@@ -2,10 +2,9 @@
   "Listening test on the default sound card, about 40 s. Turn the volume down
   first. Run: nix develop -c ./dev cljn-faust.listen"
   (:require [cljn-faust.engine :as e]
-            [cljn-faust.synth :refer [defsynth play! ctl! stop!]])
-  (:include "cljn_faust/timer.hpp"))
+            [cljn-faust.synth :refer [defsynth play! ctl! stop!]]))
 
-(defn wait [ms] (cpp/cfaust_test.sleep_ms ms))
+(defn wait [ms] (cpp/jank.runtime.sleep ms))
 
 (defsynth tone [freq [220 20 2000] amp [0.15 0 1]] [:* amp [:faust "os.osc" freq]])
 (defsynth sides [amp [0.15 0 1]]

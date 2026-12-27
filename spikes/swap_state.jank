@@ -1,10 +1,11 @@
 (ns swap-state
   "What a swap does to the level of a sound, for several fades and warm-ups.
   Run: nix develop -c ./dev swap-state"
-  (:require [cljn-faust.lower :as l]
+  (:require [cljn-faust.timer :as timer]
+            [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
             [cljn-faust.sounds :as x])
-  (:include "cljn_faust/timer.hpp"))
+  (:include "cmath"))
 
 (def sr 48000)
 (def window 480)
@@ -21,9 +22,8 @@
   (let [p (l/compile-graph {:inputs [] :outputs [expr]})]
     (s/init! p sr)
     (when (pos? skip)
-      (cpp/cfaust_test.tic)
-      (s/render p skip 0.0)
-      (println "      warm-up render, including copying to Clojure, ms:" (cpp/cfaust_test.toc)))
+      (println "      warm-up render, including copying to Clojure, ms:"
+               (timer/measure-ms (s/render p skip 0.0))))
     (let [o (first (s/render p n 0.0))]
       (s/free! p)
       (vec o))))

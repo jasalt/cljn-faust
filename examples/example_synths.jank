@@ -3,8 +3,7 @@
     nix develop -c ./dev example-synths
   or without a sound card: ./dev example-synths null"
   (:require [cljn-faust.sounds :as x]
-            [cljn-faust.synth :refer [defsynth play! stop! start-audio! stop-audio!]])
-  (:include "cljn_faust/timer.hpp"))
+            [cljn-faust.synth :refer [defsynth play! stop! start-audio! stop-audio!]]))
 
 ;; A bass line of repeated notes with a closing filter.
 (defsynth bass [note [33 20 80 1] rate [4 0.5 16] cutoff [1500 100 8000] amp [0.4 0 1]]
@@ -35,8 +34,8 @@
   (doseq [s [bass pad drums]]
     (println (:name s))
     (play! s)
-    (cpp/cfaust_test.sleep_ms 5000)
+    (cpp/jank.runtime.sleep 5000)
     (stop! s))
-  (cpp/cfaust_test.sleep_ms 500)
+  (cpp/jank.runtime.sleep 500)
   (stop-audio!)
   (println "examples done"))

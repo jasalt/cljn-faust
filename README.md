@@ -4,7 +4,8 @@ Live-programmable synthesis in [ClojureNative](https://github.com/clojurenative/
 [Faust](https://faust.grame.fr). Sounds are Clojure data, compiled to machine code in process and
 swapped into running audio.
 
-Early work. Tested on x86_64 Linux in a VM without a sound card; real audio output is untested.
+Early work. Tested on x86_64 Linux, mostly in a VM without a sound card; the examples have also been
+played on one Fedora desktop.
 
 ## Try it
 

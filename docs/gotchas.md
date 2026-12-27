@@ -83,7 +83,8 @@ Nix's ALSA looks for plugins only in its own package, but the default device on 
 other desktops needs PipeWire's plugin. The dev shell sets `ALSA_PLUGIN_DIR` to the one from
 nixpkgs; leave and re-enter a shell that was opened before that was added. Checked in the VM
 against a PipeWire server with a virtual output: without the variable the device couldn't be
-opened, with it the examples were recorded from that output. Not yet confirmed on a sound card.
+opened, with it the examples were recorded from that output. Confirmed on a Fedora
+host with a sound card.
 
 The other messages at start (`Unknown PCM cards.pcm.rear`, `unable to open slave`, `jack server is
 not running`) come from PortAudio trying every device. Similar ones appeared in the VM when sound

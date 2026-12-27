@@ -1,0 +1,143 @@
+(ns cljn-faust.poly-test
+  (:require [cljn-faust.cache :as cache]
+            [cljn-faust.engine :as e]
+            [cljn-faust.session :as s]
+            [cljn-faust.sounds :as x]
+            [cljn-faust.synth :as y :refer [defsynth play! play-poly! note-on! note-off! notes-off! ctl! stop! params]]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception x (str (cpp/.what x)))
+       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
+(defn close? ([a b] (close? a b 1.0e-3)) ([a b tol] (< (abs (- a b)) tol)))
+(defn left ([n] (left n 256)) ([n block] (first (e/capture n block))))
+(defn max-step [xs] (reduce max 0.0 (map (fn [a b] (abs (- a b))) xs (rest xs))))
+(defn sounding [synth] (e/sounding-notes (y/slot-of synth)))
+
+;; Outputs that show directly which notes sound: gate * gain * note / 100
+(defsynth probe [note 0 gate [0 0 1] gain [0 0 1] level [1 0 1]]
+  [:* level gate gain [:/ note 100.0]])
+(defsynth env [note 0 gate [0 0 1] gain [0 0 1]]
+  [:* gain [:/ note 100.0] (x/adsr 0.002 0.002 1 0.02 gate)])
+(defsynth tone [freq 440 gate [0 0 1] gain [0 0 1]]
+  [:* 0.2 gain (x/adsr 0.005 0.05 0.7 0.05 gate) (x/sine freq)])
+(defsynth no-gate [freq 440] (x/sine freq))
+(defsynth hz [freq 0 gate [0 0 1]] [:* gate [:/ freq 1000.0]])
+
+(defn -main [& _]
+  (e/set-gain! 1.0)
+  (e/set-fade! 1)
+  (play-poly! probe 3)
+  (check "silent until a note" (every? zero? (left 600)))
+  (note-on! probe 50 1)
+  (check "a note sounds" (close? 0.5 (last (left 256))))
+  (note-on! probe 20 0.5)
+  (check "notes add up, each with its gain" (close? 0.6 (last (left 256))))
+  (ctl! probe :level 0.5)
+  (check "ctl! reaches every note" (close? 0.3 (last (left 256))))
+  (ctl! probe :level 1)
+  (note-off! probe 50)
+  (check "note-off! releases only its note" (close? 0.1 (last (left 256))))
+  (left 9600)
+  (check "a silent released note is freed" (= 1 (sounding probe)))
+  (check "releasing an unknown note is harmless" (nil? (note-off! probe 99)))
+  (check "a note shorter than a block is still heard"
+         (do (note-on! probe 40 1) (note-off! probe 40)
+             (let [o (left 768)] (and (close? 0.5 (nth o 100)) (close? 0.1 (last o))))))
+  (notes-off! probe)
+  (left 9600)
+  (check "notes-off!" (zero? (sounding probe)))
+
+  ;; Stealing
+  (doseq [n [10 20 30 40]] (note-on! probe n 1) (left 256))
+  (check "with 3 voices, a 4th note replaces the oldest" (close? 0.9 (last (left 256))))
+  (note-off! probe 30)
+  (note-on! probe 5 1)
+  (check "a released note goes before a held one" (close? 0.65 (last (left 512))))
+  (note-on! probe 5 1)
+  (note-on! probe 5 1)
+  (check "repeating a held note doesn't stack it" (close? 0.05 (- (last (left 9600)) 0.6)))
+  (doseq [n (range 60 70)] (note-on! probe n 0.1))
+  (check "10 notes in one block leave the last 3" (close? 0.204 (last (left 512))))
+
+  (check "only shared parameters are listed" (= ["level"] (mapv :path (params probe))))
+  (stop! probe)
+  (left 1200)
+
+  (play-poly! env 1)
+  (left 600)
+  (note-on! env 50 1)
+  (left 2400)
+  (note-on! env 51 1)
+  (let [o (left 1200)]
+    (check "a stolen note fades instead of clicking" (and (close? 0.51 (last o)) (< (max-step o) 0.012) (< (reduce min o) 0.05))))
+
+  (stop! env)
+  (left 1200)
+
+  ;; Redefining with notes held
+  (play-poly! hz 4)
+  (left 600)
+  (note-on! hz 69)
+  (check "freq is in Hz" (close? 0.44 (last (left 256))))
+  (defsynth hz [freq 0 gate [0 0 1]] [:* gate [:/ freq 2000.0]])
+  (check "held notes survive a redefinition" (close? 0.22 (last (left 1200))))
+  (note-off! hz 69)
+  (check "and can be released after it" (close? 0 (last (left 1200))))
+  (check "a redefinition without gate is refused" (re-find #"gate" (or (error-of #(defsynth hz [freq 0] freq)) "")))
+  (note-on! hz 69)
+  (check "and the old sound goes on" (close? 0.22 (last (left 1200))))
+
+  (check "errors"
+         (and (re-find #"gate" (or (error-of #(play-poly! no-gate 4)) ""))
+              (re-find #"each note" (or (error-of #(ctl! hz :freq 3)) ""))
+              (re-find #"127" (or (error-of #(note-on! hz 128)) ""))
+              (re-find #"gain" (or (error-of #(note-on! hz 60 2)) ""))
+              (re-find #"64" (or (error-of #(play-poly! hz 65)) ""))
+              (re-find #"waiting" (or (error-of #(dotimes [_ 300] (note-on! hz 60))) ""))))
+  (stop! hz)
+  (left 1200)
+  (play-poly! probe 2)
+  (left 600)
+  (doseq [n [40 30 20]] (note-on! probe n 1) (left 256))
+  (defsynth probe [note 0 gate [0 0 1] gain [0 0 1] level [1 0 1]]
+    [:* level gate gain [:/ note 200.0]])
+  (check "a redefinition keeps the newest held notes" (close? 0.25 (last (left 1200))))
+  (play! probe)
+  (check "play! goes back to one sound without notes" (re-find #"play-poly" (or (error-of #(note-on! probe 60)) "")))
+  (stop!)
+  (left 1200)
+
+  ;; Real time
+  (e/set-fade! 20)
+  (e/set-gain! 0.5)
+  (e/reset-stats!)
+  (e/start-audio! :null 48000 256)
+  (play-poly! tone 16)
+  (dotimes [k 100]
+    (doseq [i [0 4 7 11]] (note-on! tone (+ 40 (mod (* k 5) 40) i) 0.5))
+    (cpp/cfaust_test.sleep_ms 20)
+    (doseq [i [0 4 7 11]] (note-off! tone (+ 40 (mod (* k 5) 40) i))))
+  (cpp/cfaust_test.sleep_ms 400)
+  (check "all notes end" (zero? (sounding tone)))
+  (stop!)
+  (cpp/cfaust_test.sleep_ms 50)
+  (e/stop-audio!)
+  (let [st (e/stats)]
+    (println "null driver:" st)
+    (check "400 notes: no xruns, no bad samples, nothing freed on the audio thread"
+           (and (zero? (:xruns st)) (zero? (:bad-samples st)) (zero? (:audio-thread-frees st)))))
+  (left 1200)
+  (e/collect!)
+  (cache/clear!)
+  (check "no compiled code leaked" (zero? (s/live-code)))
+
+  (if (zero? @failures)
+    (println "poly-test passed")
+    (println "poly-test FAILED:" @failures)))

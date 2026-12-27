@@ -15,7 +15,7 @@
             [cljn-faust.graph :as graph]
             [cljn-faust.session :as session]))
 
-(def playing "Synth name -> {:slot n, :key graph-key}." (atom {}))
+(def playing "Synth name -> {:slot n, :key graph-key, :voices nil-or-count}." (atom {}))
 
 (defn param-expr
   "Slider for a parameter: a start value, or [start lowest highest step?]."
@@ -31,11 +31,15 @@
   (if (and (vector? body) (not (keyword? (first body)))) body [body]))
 
 (defn load!
-  "Compiles a graph and plays it in a slot."
-  [slot graph]
+  "Compiles a graph and plays it in a slot; voices is nil or a number of notes."
+  [slot graph voices]
   (let [processor (cache/compile-graph graph)]
-    (engine/play! slot processor)
-    (session/free! processor)))
+    (try
+      (if voices
+        (engine/play-poly! slot processor voices)
+        (engine/play! slot processor))
+      (finally
+        (session/free! processor)))))
 
 (defn define!
   "Makes a synth. If one of this name is playing and the graph has changed,
@@ -45,7 +49,7 @@
         synth {:name name :graph g}
         entry (get @playing name)]
     (when (and entry (not= (:key entry) (graph/graph-key g)))
-      (load! (:slot entry) g)
+      (load! (:slot entry) g (:voices entry))
       (swap! playing assoc-in [name :key] (graph/graph-key g)))
     synth))
 
@@ -75,17 +79,41 @@
 
 (defn params [synth] (engine/params (slot-of synth)))
 
+(defn start!
+  [synth voices kvs]
+  (let [n (:name synth)
+        entry {:slot (or (:slot (get @playing n)) (free-slot @playing))
+               :key (graph/graph-key (:graph synth))
+               :voices voices}]
+    (load! (:slot entry) (:graph synth) voices)
+    (swap! playing assoc n entry)
+    (when (seq kvs) (apply ctl! synth kvs))
+    synth))
+
 (defn play!
   "Starts a synth, or restarts it if it is playing, and returns it. Takes
   parameters like ctl!."
   [synth & kvs]
-  (let [n (:name synth)
-        entry {:slot (or (:slot (get @playing n)) (free-slot @playing))
-               :key (graph/graph-key (:graph synth))}]
-    (load! (:slot entry) (:graph synth))
-    (swap! playing assoc n entry)
-    (when (seq kvs) (apply ctl! synth kvs))
-    synth))
+  (start! synth nil kvs))
+
+(defn play-poly!
+  "Starts a synth that is played with note-on!, with up to `voices` notes at
+  once. Beyond that, the oldest gives way. Each note sets these parameters, so
+  ctl! can't:
+    gate          1 while held (needed)
+    freq or note  Hz, or the MIDI note number (one is needed)
+    gain          0 to 1
+  Redefining the synth keeps held notes."
+  [synth voices & kvs]
+  (start! synth voices kvs))
+
+(defn note-on!
+  "Starts a MIDI note, 0 to 127, with gain 0 to 1. Repeating a held one
+  restarts it."
+  ([synth pitch] (note-on! synth pitch 0.8))
+  ([synth pitch gain] (engine/note-on! (slot-of synth) pitch gain)))
+(defn note-off! "Releases a note." [synth pitch] (engine/note-off! (slot-of synth) pitch))
+(defn notes-off! "Releases all notes of a synth." [synth] (engine/notes-off! (slot-of synth)))
 
 (defn stop!
   "Fades a synth out. With no argument, stops all. Harmless if not playing."

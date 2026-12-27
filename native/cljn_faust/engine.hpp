@@ -23,6 +23,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if defined(__SSE__)
@@ -57,29 +58,112 @@ namespace cfaust
   inline std::atomic<int> live_voices{ 0 };
   inline std::atomic<int> audio_thread_frees{ 0 }; // must stay 0
 
-  // One playing instance of a processor, with its buffers. Without a processor
-  // it is silence.
+  struct note_event
+  {
+    enum kind_t { on, off, all_off } kind;
+    int pitch;
+    float gain;
+  };
+
+  struct note_queue // single producer (control, under its lock), single consumer (audio)
+  {
+    static constexpr unsigned size = 256;
+    note_event items[size]{};
+    std::atomic<unsigned> head{ 0 }, tail{ 0 };
+
+    bool push(note_event e)
+    {
+      auto const h = head.load(std::memory_order_relaxed);
+      if(h - tail.load(std::memory_order_acquire) == size) return false;
+      items[h % size] = e;
+      head.store(h + 1, std::memory_order_release);
+      return true;
+    }
+    note_event const *peek() const
+    {
+      auto const t = tail.load(std::memory_order_relaxed);
+      return t == head.load(std::memory_order_acquire) ? nullptr : &items[t % size];
+    }
+    void drop() { tail.store(tail.load(std::memory_order_relaxed) + 1, std::memory_order_release); }
+  };
+
+  // What sets a parameter when a sound is played by notes.
+  enum class role { shared, freq, note, gate, gain };
+  inline role role_of(std::string const &label)
+  {
+    return label == "freq" ? role::freq : label == "note" ? role::note : label == "gate" ? role::gate
+         : label == "gain" ? role::gain : role::shared;
+  }
+
+  // One instance. All fields but the first two are for notes.
+  struct player
+  {
+    ::dsp *instance{ nullptr };
+    std::vector<float *> zones; // same order as voice::params
+
+    enum state_t { idle, held, released } state{ idle };
+    int pitch{ 0 };
+    float gain{ 0 };
+    long long started{ 0 };     // order of note starts
+    bool fresh{ false };        // started in this block
+    bool cut{ false };          // was still sounding when the note started
+    int quiet{ 0 };             // frames of silence since release
+  };
+
+  // A processor playing in a slot, with its buffers: one instance, or one per
+  // note. Without a processor it is silence.
   struct voice
   {
-    code_ref owner; // keeps the machine code alive
-    ::dsp *instance{ nullptr };
-    std::vector<std::vector<float>> in, out;
-    std::vector<float *> ip, op;
-    std::vector<std::unique_ptr<param>> params;
+    static constexpr int cut_frames = 64;          // fade of a stolen note
+    static constexpr float silence = 0.00003162f;  // -90 dB
 
-    voice(code_ref c, int sr) : owner{ std::move(c) }
+    code_ref owner; // keeps the machine code alive
+    std::vector<player> players;
+    bool poly{ false };
+    int sr;
+    std::vector<std::vector<float>> in, out, one;
+    std::vector<float *> ip, op, onep, tail;
+    std::vector<std::unique_ptr<param>> params;
+    std::vector<role> roles;
+    note_queue notes;
+    long long starts{ 0 };
+    int bad{ 0 };                    // NaN or infinite samples left out; reset by the reader
+    std::atomic<int> sounding{ 0 };  // notes held or fading
+
+    // notes == 0: one instance that always plays.
+    voice(code_ref c, int rate, int note_count) : owner{ std::move(c) }, poly{ note_count > 0 }, sr{ rate }
     {
       if(owner)
       {
-        instance = owner->instantiate();
-        instance->init(sr);
-        in.assign(instance->getNumInputs(), std::vector<float>(max_block));
-        out.assign(instance->getNumOutputs(), std::vector<float>(max_block));
+        players.resize(std::max(1, note_count));
+        try
+        {
+          for(player &p : players)
+          {
+            p.instance = owner->instantiate();
+            p.instance->init(sr);
+            param_collector ui;
+            p.instance->buildUserInterface(&ui);
+            for(auto &q : ui.params) p.zones.push_back(q->zone);
+            if(params.empty()) params = std::move(ui.params);
+          }
+          for(auto &p : params) roles.push_back(poly ? role_of(p->label) : role::shared);
+          if(poly && (!has(role::gate) || !(has(role::freq) || has(role::note))))
+            throw std::runtime_error("playing notes needs a gate parameter, and freq or note");
+        }
+        catch(...)
+        {
+          for(player &p : players) delete p.instance;
+          throw;
+        }
+        ::dsp *d = players[0].instance;
+        in.assign(d->getNumInputs(), std::vector<float>(max_block));
+        out.assign(d->getNumOutputs(), std::vector<float>(max_block));
+        if(poly) one = out;
         for(auto &v : in) ip.push_back(v.data());
         for(auto &v : out) op.push_back(v.data());
-        param_collector ui;
-        instance->buildUserInterface(&ui);
-        params = std::move(ui.params);
+        for(auto &v : one) onep.push_back(v.data());
+        tail.resize(one.size());
       }
       ++live_voices;
     }
@@ -89,15 +173,133 @@ namespace cfaust
     ~voice()
     {
       if(audio_thread.load() == std::this_thread::get_id()) ++audio_thread_frees;
-      delete instance; // before `owner` releases the factory
+      for(player &p : players) delete p.instance; // before `owner` releases the factory
       --live_voices;
+    }
+
+    bool has(role r) const { return std::find(roles.begin(), roles.end(), r) != roles.end(); }
+
+    void init(int rate)
+    {
+      sr = rate;
+      for(player &p : players) p.instance->init(sr);
+    }
+
+    void write_zones(player &p, float gate)
+    {
+      for(size_t i = 0; i < params.size(); ++i)
+      {
+        float v = 0;
+        switch(roles[i])
+        {
+          case role::shared: v = params[i]->value.load(std::memory_order_relaxed); break;
+          case role::freq: v = 440.0f * std::exp2((float(p.pitch) - 69.0f) / 12.0f); break;
+          case role::note: v = float(p.pitch); break;
+          case role::gate: v = gate; break;
+          case role::gain: v = p.gain; break;
+        }
+        *p.zones[i] = v;
+      }
+    }
+
+    // Idle first, then the oldest released, then the oldest held.
+    player &choose()
+    {
+      player *best = &players[0];
+      auto rank = [](player const &p) { return p.state == player::idle ? 0 : p.state == player::released ? 1 : 2; };
+      for(player &p : players)
+        if(rank(p) < rank(*best) || (rank(p) == rank(*best) && p.started < best->started)) best = &p;
+      return *best;
+    }
+
+    void release(player &p) { p.state = player::released; p.quiet = 0; }
+
+    void read_notes()
+    {
+      for(player &p : players) p.fresh = false;
+      while(note_event const *e = notes.peek())
+      {
+        bool wait = false;
+        if(e->kind != note_event::on)
+        {
+          // A note must sound for at least one block, or its gate is never seen.
+          for(player &p : players)
+            if(p.state == player::held && p.fresh && (e->kind == note_event::all_off || p.pitch == e->pitch)) wait = true;
+          if(wait) return;
+        }
+        for(player &p : players)
+          if(p.state == player::held && (e->kind == note_event::all_off || p.pitch == e->pitch)) release(p);
+        if(e->kind == note_event::on)
+        {
+          player &p = choose();
+          p.cut = p.cut || p.state != player::idle;
+          p.state = player::held;
+          p.pitch = e->pitch;
+          p.gain = e->gain;
+          p.started = ++starts;
+          p.fresh = true;
+        }
+        notes.drop();
+      }
+    }
+
+    void add_note(player &p, int n)
+    {
+      int from = 0;
+      if(p.fresh)
+      {
+        if(p.cut)
+        {
+          // Fade the stolen note out. Its zones still hold the old values.
+          from = std::min(n, cut_frames);
+          p.instance->compute(from, ip.data(), onep.data());
+          for(size_t c = 0; c < one.size(); ++c)
+            for(int i = 0; i < from; ++i) add(c, i, one[c][i] * (1.0f - float(i + 1) / float(from)));
+          p.cut = false;
+        }
+        p.instance->instanceClear(); // every note starts from the same state
+      }
+      write_zones(p, p.state == player::held ? 1.0f : 0.0f);
+      if(from == n) return;
+      for(size_t c = 0; c < one.size(); ++c) tail[c] = one[c].data() + from;
+      p.instance->compute(n - from, ip.data(), tail.data());
+      float peak = 0;
+      for(size_t c = 0; c < one.size(); ++c)
+        for(int i = from; i < n; ++i)
+        {
+          add(c, i, one[c][i]);
+          peak = std::max(peak, std::fabs(one[c][i]));
+        }
+      if(p.state != player::released) return;
+      p.quiet = peak < silence ? p.quiet + n : 0;
+      if(p.quiet >= sr / 10) p.state = player::idle;
+    }
+
+    void add(size_t c, int i, float s)
+    {
+      if(std::isfinite(s)) out[c][i] += s;
+      else ++bad;
     }
 
     void compute(int n)
     {
-      if(!instance) return;
-      for(auto &p : params) *p->zone = p->value.load(std::memory_order_relaxed);
-      instance->compute(n, ip.data(), op.data());
+      if(!owner) return;
+      if(!poly)
+      {
+        write_zones(players[0], 0);
+        players[0].instance->compute(n, ip.data(), op.data());
+        return;
+      }
+      read_notes();
+      for(auto &v : out) std::fill(v.begin(), v.begin() + n, 0.0f);
+      int count = 0;
+      for(player &p : players)
+      {
+        if(p.state == player::idle) continue;
+        add_note(p, n);
+        ++count;
+      }
+      sounding.store(count, std::memory_order_relaxed);
     }
 
     // Values the user has set keep going; the others take the new defaults.
@@ -108,18 +310,30 @@ namespace cfaust
           if(q->touched && q->path == p->path) p->set(q->value.load(std::memory_order_relaxed));
     }
 
+    // The parameters that notes don't set.
+    std::vector<param const *> shared_params() const
+    {
+      std::vector<param const *> r;
+      for(size_t i = 0; i < params.size(); ++i) if(roles[i] == role::shared) r.push_back(params[i].get());
+      return r;
+    }
+
     // Parameters with this path, or else with this label. Several may share a
     // path; a label that means different paths is an error.
     std::vector<param *> find_params(std::string const &name) const
     {
       std::vector<param *> r;
-      for(auto &p : params) if(p->path == name) r.push_back(p.get());
+      if(poly && role_of(name) != role::shared && has(role_of(name)))
+        throw std::runtime_error("parameter \"" + name + "\" is set by each note; use note-on!");
+      for(size_t i = 0; i < params.size(); ++i)
+        if(roles[i] == role::shared && params[i]->path == name) r.push_back(params[i].get());
       if(!r.empty()) return r;
-      for(auto &p : params) if(p->label == name) r.push_back(p.get());
+      for(size_t i = 0; i < params.size(); ++i)
+        if(roles[i] == role::shared && params[i]->label == name) r.push_back(params[i].get());
       std::string known;
       if(r.empty())
       {
-        for(auto &p : params) known += (known.empty() ? "" : ", ") + p->path;
+        for(auto *p : shared_params()) known += (known.empty() ? "" : ", ") + p->path;
         throw std::runtime_error("no parameter named \"" + name + "\"; there " + (known.empty() ? "are none" : "is: " + known));
       }
       for(auto *p : r)
@@ -170,6 +384,12 @@ namespace cfaust
 
     // Control side: the last voice handed over, pending or current, so alive
     voice *newest{ nullptr };
+    std::vector<note_event> held; // oldest first, replayed into the next voice
+
+    void forget(int pitch)
+    {
+      held.erase(std::remove_if(held.begin(), held.end(), [&](note_event const &e) { return e.pitch == pitch; }), held.end());
+    }
 
     // Returns true if a new voice took over.
     bool next_voice(retire_queue &retired, int fade_frames)
@@ -197,7 +417,7 @@ namespace cfaust
       bool const mixing = fade_pos < fade_len;
       current->compute(n);
       if(mixing && fading) fading->compute(n);
-      int bad = 0;
+      int bad = std::exchange(current->bad, 0);
       for(int i = 0; i < n; ++i)
       {
         float const x = fade_pos < fade_len ? float(++fade_pos) / float(fade_len) : 1.0f;
@@ -307,7 +527,7 @@ namespace cfaust
       sr = new_sr;
       for(slot &s : slots)
         for(voice *v : { s.current, s.fading, s.pending.load() })
-          if(v && v->instance) v->instance->init(sr);
+          if(v) v->init(sr);
     }
   };
 
@@ -334,21 +554,52 @@ namespace cfaust
   }
   inline int slots() { return slot_count; }
 
-  inline void hand_over(int i, code_ref c)
+  inline void hand_over(int i, code_ref c, int notes)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     slot &s = slot_at(i);
-    voice *v = new voice{ std::move(c), eng.sr };
+    voice *v = new voice{ std::move(c), eng.sr, notes };
+    if(notes == 0) s.held.clear();
+    for(note_event const &e : s.held) v->notes.push(e);
     if(s.newest) v->carry_params(*s.newest);
     s.newest = v;
     // A pending voice the audio side never took is still ours to free.
     delete s.pending.exchange(v, std::memory_order_acq_rel);
     eng.collect_locked();
   }
-  inline void play_processor(int i, long long id) { hand_over(i, get_processor(id)->owner); }
-  inline void play_silence(int i) { hand_over(i, nullptr); }
+  inline void play_processor(int i, long long id) { hand_over(i, get_processor(id)->owner, 0); }
+  inline void play_notes(int i, long long id, int notes)
+  {
+    if(notes < 1 || notes > 64) throw std::runtime_error("1 to 64 notes can sound at once");
+    hand_over(i, get_processor(id)->owner, notes);
+  }
+  inline void play_silence(int i) { hand_over(i, nullptr, 0); }
 
   inline int collect() { std::lock_guard<std::mutex> const l{ eng.control }; return eng.collect_locked(); }
+
+  // ---- notes -------------------------------------------------------------------
+
+  inline void send_note(int i, note_event e)
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    slot &s = slot_at(i);
+    if(!s.newest || !s.newest->poly) throw std::runtime_error("this sound isn't played by notes; use play-poly!");
+    if(e.kind != note_event::all_off && (e.pitch < 0 || e.pitch > 127)) throw std::runtime_error("notes go from 0 to 127");
+    if(!(e.gain >= 0 && e.gain <= 1)) throw std::runtime_error("gain goes from 0 to 1");
+    if(!s.newest->notes.push(e)) throw std::runtime_error("too many notes waiting; is audio running?");
+    if(e.kind == note_event::all_off) s.held.clear();
+    else s.forget(e.pitch);
+    if(e.kind == note_event::on) s.held.push_back(e);
+  }
+  inline void note_on(int i, int pitch, double gain) { send_note(i, { note_event::on, pitch, float(gain) }); }
+  inline void note_off(int i, int pitch) { send_note(i, { note_event::off, pitch, 0 }); }
+  inline void notes_off(int i) { send_note(i, { note_event::all_off, 0, 0 }); }
+  inline int sounding_notes(int i)
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    voice *v = slot_at(i).newest;
+    return v ? v->sounding.load(std::memory_order_relaxed) : 0;
+  }
 
   // ---- parameters of a slot's newest voice -----------------------------------------
 
@@ -376,13 +627,14 @@ namespace cfaust
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     voice *v = slot_at(slot).newest;
-    return v ? int(v->params.size()) : 0;
+    return v ? int(v->shared_params().size()) : 0;
   }
   inline param const &param_at(int slot, int i) // caller holds `control`
   {
     voice *v = slot_at(slot).newest;
-    if(!v || i < 0 || size_t(i) >= v->params.size()) throw std::runtime_error("no such parameter");
-    return *v->params[i];
+    auto const ps = v ? v->shared_params() : std::vector<param const *>{};
+    if(i < 0 || size_t(i) >= ps.size()) throw std::runtime_error("no such parameter");
+    return *ps[i];
   }
   inline std::string param_path(int slot, int i) { std::lock_guard<std::mutex> const l{ eng.control }; return param_at(slot, i).path; }
   // field: 0 value, 1 default, 2 lowest, 3 highest, 4 step

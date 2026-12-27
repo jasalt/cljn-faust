@@ -31,6 +31,17 @@
   (cpp/cfaust.play_processor slot processor)
   processor)
 
+(defn play-poly!
+  "Like play!, but silent until note-on!, with up to `voices` notes at once."
+  [slot processor voices]
+  (cpp/cfaust.play_notes slot processor voices)
+  processor)
+
+(defn note-on! [slot pitch gain] (cpp/cfaust.note_on slot pitch (double gain)) nil)
+(defn note-off! [slot pitch] (cpp/cfaust.note_off slot pitch) nil)
+(defn notes-off! [slot] (cpp/cfaust.notes_off slot) nil)
+(defn sounding-notes "Notes held or still fading." [slot] (cpp/cfaust.sounding_notes slot))
+
 (defn silence! "Fades a slot out." [slot] (cpp/cfaust.play_silence slot) nil)
 (defn set-gain! [gain] (cpp/cfaust.set_gain gain) gain)
 (defn set-fade! "Crossfade time in ms." [ms] (cpp/cfaust.set_fade_ms ms) ms)

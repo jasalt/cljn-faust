@@ -30,6 +30,19 @@ nix develop -c ./dev
 Evaluate a changed `defsynth` while it plays to hear the new version. If the new one has a mistake,
 you get an error and the old sound goes on.
 
+For notes, give the sound a `gate`, and a `freq` or `note`:
+
+```clojure
+(require '[cljn-faust.synth :refer [play-poly! note-on! note-off!]] '[cljn-faust.sounds :as x])
+
+(defsynth keys [freq 440 gate [0 0 1] gain [0 0 1]]
+  [:* 0.3 gain (x/adsr 0.01 0.2 0.5 0.3 gate) (x/triangle freq)])
+
+(play-poly! keys 8)     ; up to 8 notes at once
+(note-on! keys 60)
+(note-off! keys 60)
+```
+
 `src/cljn_faust/sounds.jank` has ready-made oscillators, filters, envelopes and effects, and
 `examples/example_synths.jank` three synths built from them (`./dev example-synths` plays them).
 `src/cljn_faust/graph.jank` lists the expressions underneath. `[:faust "..." args]` reaches the

@@ -13,6 +13,7 @@
 | [parameters](2026-12-27-parameters.md) | Accepted | `ctl!` writes atomics; set values carry across swaps by path |
 | [compiled-code-cache](2026-12-27-compiled-code-cache.md) | Accepted | Keep 32 graphs; reference counts make eviction safe |
 | [defsynth-and-slots](2026-12-27-defsynth-and-slots.md) | Accepted | Named synths in 16 mixer slots; redefining swaps |
+| [polyphony](2026-12-27-polyphony.md) | Accepted | Own voice handling with a note queue, not `mydsp_poly` |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is
 tracked in beads (`bd ready`), not here.

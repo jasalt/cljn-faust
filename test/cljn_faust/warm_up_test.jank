@@ -1,0 +1,91 @@
+(ns cljn-faust.warm-up-test
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.sounds :as x]
+            [cljn-faust.synth :as y :refer [play! play-poly! note-on! stop!]]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn error-of [f]
+  (try (f) nil (catch cpp/std.exception x (str (cpp/.what x)))))
+(defn left [n] (first (e/capture n)))
+
+(defn level [xs] (cpp/std.sqrt (/ (reduce + (map (fn [v] (* v v)) xs)) (count xs))))
+(defn db [a b] (* 20.0 (cpp/std.log10 (/ a b))))
+
+(defn echo [gain] [:* gain (x/echo 0.3 0.8 [:* 0.2 (x/saw 110)])])
+(defn after-swap
+  "Largest drop in dB, per 50 ms over 0.8 s, after an edit of the gain, against
+  the same sound without an edit."
+  [warm-up]
+  (let [run (fn [edit?]
+              (let [s (y/define! "warm/echo" (echo 0.3))]
+                (play! s)
+                (left 144000)
+                (when edit? (y/define! "warm/echo" (echo 0.29)))
+                (let [r (left 38400)] (stop! s) (left 9600) r)))
+        _ (e/set-warm-up! 0)
+        whole (run false)
+        _ (e/set-warm-up! warm-up)
+        edited (run true)
+        parts (fn [xs] (map level (partition 2400 xs)))]
+    (e/set-warm-up! 0)
+    (reduce min (map db (parts edited) (parts whole)))))
+
+(def count-up "Seconds since the start." [:/ [:faust "ba.time"] 48000.0])
+
+(defn -main [& _]
+  (e/set-gain! 1.0)
+  (let [cold (after-swap 0) warm (after-swap 1000)]
+    (println "    largest drop: restart" cold "dB, 1 s warm-up" warm "dB")
+    (check "warm-up makes an echo drop much less" (> warm (+ cold 5)))
+    (check "without it the echo restarts" (< cold -6)))
+
+  ;; ba.time shows how far a sound has run
+  (e/set-fade! 0)
+  (let [at (fn [] (last (left 256)))
+        s (y/define! "warm/time" [:* 0.1 count-up])]
+    (e/set-warm-up! 500)
+    (play! s)
+    (check "a first play isn't warmed up" (< (at) 0.002))
+    (y/define! "warm/time" [:* 0.2 count-up])
+    (check "a swap is, by the time given" (< (abs (- (at) (* 0.2 (+ 0.5 (/ 256 48000.0))))) 0.001))
+    (e/set-warm-up! 0)
+    (y/define! "warm/time" [:* 0.1 count-up])
+    (check "0 turns it off" (< (at) 0.002))
+    (stop! s)
+    (left 256)
+    (e/set-warm-up! 500)
+    (play! s)
+    (check "nor is a play after stop!" (< (at) 0.002))
+    (stop! s))
+
+  (let [g (fn [k] [:* k [:slider "gate" 0 0 1 1] [:/ [:slider "note" 0 0 127 1] 100.0]])
+        s (y/define! "warm/notes" (g 1))]
+    (play-poly! s 2)
+    (note-on! s 50 1)
+    (left 256)
+    (y/define! "warm/notes" (g 0.5))
+    (check "held notes survive a swap as before" (< (abs (- 0.25 (last (left 512)))) 0.001))
+    (stop!))
+  (check "bad times are errors" (and (error-of #(e/set-warm-up! -1)) (error-of #(e/set-warm-up! 10001))))
+
+  (e/set-fade! 20)
+  (let [s (y/define! "warm/live" (echo 0.1))]
+    (e/set-warm-up! 1000)
+    (e/start-audio! :null)
+    (play! s)
+    (cpp/cfaust_test.sleep_ms 200)
+    (doseq [i (range 20)] (y/define! "warm/live" (echo (if (even? i) 0.11 0.1))) (cpp/cfaust_test.sleep_ms 30))
+    (stop!)
+    (e/stop-audio!)
+    (let [st (e/stats)]
+      (println "    null driver:" (pr-str st))
+      (check "20 warmed-up swaps while playing: no xruns" (and (zero? (:xruns st)) (zero? (:bad-samples st)) (zero? (:audio-thread-frees st))))))
+
+  (if (zero? @failures)
+    (println "warm-up-test passed")
+    (println "warm-up-test FAILED:" @failures)))

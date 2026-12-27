@@ -194,6 +194,7 @@ namespace cfaust
     std::mutex control;
     driver_kind driver{ driver_kind::none };
     int sr{ 48000 };
+    double warm_up{ 0 }; // seconds
     std::thread null_thread;
     std::atomic<bool> null_run{ false };
     PaStream *stream{ nullptr };
@@ -343,6 +344,12 @@ namespace cfaust
     if(notes == 0) s.held.clear();
     for(note_event const &e : s.held) v->notes.push(e);
     if(s.newest) v->carry_params(*s.newest);
+    if(eng.warm_up > 0 && !v->poly && s.newest && !s.newest->players.empty())
+    {
+      // Run it unheard, on this thread, so that echoes and reverbs are filled.
+      flush_denormals const ftz;
+      for(int left = int(eng.warm_up * eng.sr); left > 0; left -= max_block) v->compute(std::min(left, max_block));
+    }
     s.newest = v;
     // A pending voice the audio side never took is still ours to free.
     delete s.pending.exchange(v, std::memory_order_acq_rel);
@@ -460,6 +467,13 @@ namespace cfaust
     if(!(ms >= 0 && ms <= 60000)) throw std::runtime_error("fade must be 0 to 60000 ms");
     std::lock_guard<std::mutex> const l{ eng.control };
     eng.fade_frames.store(std::max(1, int(ms * 0.001 * eng.sr)));
+  }
+
+  inline void set_warm_up_ms(double ms)
+  {
+    if(!(ms >= 0 && ms <= 10000)) throw std::runtime_error("warm-up must be 0 to 10000 ms");
+    std::lock_guard<std::mutex> const l{ eng.control };
+    eng.warm_up = ms * 0.001;
   }
 
   inline void start_null(int sr, int frames)

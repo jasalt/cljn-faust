@@ -35,12 +35,20 @@ Keep the default: restart, carry over parameters the user has set, and fade for 
 `set-fade!` changes the fade. No state is copied.
 
 Warm-up isn't a default: it helps only sounds with tails, and moves envelopes and slow cycles
-ahead. It may become an option (cljn-faust task "Optional warm-up before a swap").
+ahead. It is an option: `(engine/set-warm-up! ms)`, up to 10 s, for all later swaps. The new version
+is rendered on the control thread before it is handed over. Sounds played by notes are left out, and
+so is a first `play!`.
+
+`warm-up-test` runs this in the engine. For an echo (0.3 s, 0.8 feedback, not the spike's) the
+largest drop went from -13.5 dB to -4.1 dB with 1 s of warm-up. 20 such swaps on the null driver
+gave no xruns.
 
 ## Consequences
 
 - Editing a sound with a long echo or reverb makes its tail drop out and build up again. Keeping
   effects in a separate synth avoids that; see [effect-routes](2026-12-27-effect-routes.md).
 - Slow cycles start over on every edit.
+- Warm-up runs with silent input, so it doesn't fill an effect fed by `route!`. Control calls from
+  other threads wait while it renders.
 
 Not tested: listening, sounds played by notes, large edits.

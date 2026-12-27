@@ -55,6 +55,15 @@
 (defn set-gain! [gain] (cpp/cfaust.set_gain gain) gain)
 (defn set-fade! "Crossfade time in ms." [ms] (cpp/cfaust.set_fade_ms ms) ms)
 
+(defn set-warm-up!
+  "Runs a sound unheard for this many ms before it replaces another, so that its
+  echoes and reverbs don't have to build up again. 0, the default, turns it off.
+  It also moves envelopes and slow cycles ahead, and delays the swap by the time
+  it takes to render. Not for sounds played by notes, or for what route! brings in."
+  [ms]
+  (cpp/cfaust.set_warm_up_ms ms)
+  ms)
+
 (defn param-name [k] (if (keyword? k) (name k) k))
 
 (defn ctl!

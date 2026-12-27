@@ -1,14 +1,11 @@
 #pragma once
 #include <cljn_faust/compiler.hpp>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
 
 namespace cfaust_test
 {
-  inline int shell(std::string const &command) { return std::system(command.c_str()); }
-
   inline std::string slurp(std::string const &path)
   {
     std::ifstream f{ path, std::ios::binary };
@@ -44,7 +41,6 @@ namespace cfaust_test
     std::memcpy(wav.data(), s.data() + 44, wav.size() * 4);
     return int(wav.size() / 2);
   }
-  inline double wav_at(int channel, int frame) { return wav.at(size_t(frame) * 2 + channel); }
 
   // Largest difference between the loaded WAV and the last render of a
   // processor; mono processors are on both sides.

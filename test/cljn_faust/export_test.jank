@@ -1,5 +1,6 @@
 (ns cljn-faust.export-test
-  (:require [cljn-faust.export :refer [write-program!]]
+  (:require [cljn-faust.test-io :as io :refer [sh]]
+            [cljn-faust.export :refer [write-program!]]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
             [cljn-faust.sounds :as x]
@@ -14,9 +15,6 @@
   (try (f) nil
        (catch cpp/std.exception e (str (cpp/.what e)))
        (catch cpp/jank.runtime.object_ref e (str (ex-message e)))))
-(defn sh [& parts] (cpp/cfaust_test.shell (apply str parts)))
-(defn slurp-file [path] (str (cpp/cfaust_test.slurp path)))
-
 (def dir "target/export-test/")
 (defn build! [synth n]
   (write-program! synth (str dir n ".cpp"))
@@ -37,7 +35,8 @@
 (def tuned (fn [cutoff] {:inputs [] :outputs [(x/lowpass cutoff (x/saw 1234.5))]}))
 
 (defn -main [& _]
-  (sh "mkdir -p " dir)
+  (io/mkdir! dir)
+  (io/remove! (str dir "bad.cpp"))
   (doseq [[n synth] [["bass" ex/bass] ["pad" ex/pad] ["drums" ex/drums]]]
     (check (str n " builds") (build! synth n))
     (check (str n " matches the live version") (< (difference (:graph synth) n "") 1.0e-3)))
@@ -51,16 +50,16 @@
                   "/nonexistent/x.wav 1"]))
 
   (sh dir "bass --info > " dir "info.txt")
-  (let [info (slurp-file (str dir "info.txt"))]
+  (let [info (slurp (str dir "info.txt"))]
     (check "--info lists parameters and licences" (and (re-find #"cutoff 1500 100 8000" info) (re-find #"LGPL|STK" info))))
   (sh "ldd " dir "pad > " dir "ldd.txt")
-  (let [libs (slurp-file (str dir "ldd.txt"))]
+  (let [libs (slurp (str dir "ldd.txt"))]
     (println libs)
     (check "needs no Faust, LLVM or ClojureNative" (and (re-find #"libc" libs) (not (re-find #"faust|llvm|LLVM|clang|jank" libs)))))
 
   (check "a bad graph is an error, not a file"
          (and (error-of #(write-program! {:inputs [] :outputs [[:faust "os.osc"]]} (str dir "bad.cpp")))
-              (= "" (slurp-file (str dir "bad.cpp")))))
+              (not (io/exists? (str dir "bad.cpp")))))
   (check "an ill-typed box is an error"
          (re-find #"sequential composition" (or (error-of #(s/with-session (cpp/cfaust.box_source (s/seq-box (s/wire) (s/par-box (s/wire) (s/wire)))))) "")))
   (check "an unwritable path is an error" (re-find #"can't write" (or (error-of #(write-program! ex/bass "/nonexistent/x.cpp")) "")))

@@ -1,0 +1,33 @@
+(ns cljn-faust.test-io
+  "File and process helpers for export and recording tests."
+  (:include "cljn_faust/export_check.hpp" "cstdlib" "filesystem" "fstream"))
+
+(defn header-int [header offset]
+  (reduce (fn [n i] (+ (* 256 n) (nth header (+ offset i)))) 0 [3 2 1 0]))
+
+(defn wav-header [path]
+  (let [file (cpp/std.ifstream. (cpp/cast (:* (:const char)) path))
+        header (cpp/std.string. 44 (cpp/char 0))]
+    (cpp/.read file (cpp/& (cpp/.front header)) 44)
+    (when-not (= 44 (cpp/.gcount file))
+      (throw (ex-info "short WAV header" {:path path})))
+    (loop [i 0 bytes []]
+      (if (= i 44) bytes
+          (recur (inc i) (conj bytes (bit-and 255 (cpp/cast cpp/int (cpp/.at header i)))))))))
+
+(defn wav-at [channel frame]
+  (cpp/.at cpp/cfaust_test.wav (+ (* 2 frame) channel)))
+
+(defn exists? [path]
+  (cpp/std.filesystem.exists (cpp/std.filesystem.path. (cpp/cast (:* (:const char)) path))))
+
+(defn remove! [path]
+  (cpp/std.filesystem.remove (cpp/std.filesystem.path. (cpp/cast (:* (:const char)) path))))
+
+(defn mkdir! [path]
+  (cpp/std.filesystem.create_directories (cpp/std.filesystem.path. (cpp/cast (:* (:const char)) path))))
+
+(defn sh
+  "Run a trusted test command. Returns the raw system() status."
+  [& parts]
+  (cpp/std.system (cpp/cast (:* (:const char)) (apply str parts))))

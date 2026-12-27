@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# The engine's threads under ThreadSanitizer, outside the JIT and without libfaust.
+# In the dev shell: [ENGINE=dir] test/tsan/run [seconds]
+# ENGINE: include directory with other versions of the engine headers, tried first.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+: "${FAUST_PREFIX:?run inside the dev shell: nix develop}"
+dir=target/tsan
+mkdir -p "$dir"
+# test/tsan comes first: its compiler.hpp replaces the real one.
+c++ -std=c++20 -O1 -g -fsanitize=thread -Wno-psabi -Wno-attributes -I test/tsan ${ENGINE:+-I "$ENGINE"} -I native -I "$FAUST_PREFIX/include" \
+  -I "$PORTAUDIO_PREFIX/include" test/tsan/engine_race.cpp \
+  -L "$PORTAUDIO_PREFIX/lib" -Wl,-rpath,"$PORTAUDIO_PREFIX/lib" -lportaudio -pthread -o "$dir/engine-race"
+export TSAN_OPTIONS="exitcode=66 halt_on_error=0 second_deadlock_stack=1"
+code=0
+"$dir/engine-race" "$dir/race.wav" race > "$dir/race.log" 2>&1 || code=$?
+if [[ $code != 66 ]] || ! grep -q 'WARNING: ThreadSanitizer: data race' "$dir/race.log"; then
+  cat "$dir/race.log"; echo "tsan: the deliberate race was not reported (exit $code)" >&2; exit 1
+fi
+echo 'ok   the deliberate race is reported'
+"$dir/engine-race" "$dir/race.wav" "${1:-10}" 2>&1 | tee "$dir/engine.log"
+grep -qx 'engine-race done' "$dir/engine.log"
+if grep -q 'WARNING: ThreadSanitizer' "$dir/engine.log"; then echo 'tsan: reports above' >&2; exit 1; fi
+echo 'tsan passed'

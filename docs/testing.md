@@ -21,6 +21,18 @@ files are ignored. No code changes selects `quick`. After committing, pass paths
 skips `native-test` (needs `eval`). Full and UI checks require the sibling `../cljn-qt` checkout
 (or `CLJN_QT_SRC`). Tests don't require a sound card. For physical playback see `cljn-faust.listen`.
 
+## Threads
+
+`nix develop -c test/tsan/run [seconds]` runs the engine under ThreadSanitizer, outside the JIT. Use
+it after changing how threads share data in `engine.hpp`, `instrument.hpp` or `recorder.hpp`. Six
+threads swap sounds, send notes, change loops, parameters and routes, and record, while the null
+driver plays and is restarted. It first checks that a deliberate race is reported.
+
+On 2026-12-27, 20 s gave no reports. Weakening the memory order of the retire queue, the note
+queue, the handover or the recorder ring made it fail each time. Not covered: libfaust and its
+compiled code (plain C++ sounds stand in), ClojureNative and its garbage collector, PortAudio, and
+changes of sample rate. Only what happens in a run is checked.
+
 ## Runner
 
 - `verify` caches Nix development profiles under `target/verify/`, separately for default and UI,

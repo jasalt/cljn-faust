@@ -54,6 +54,16 @@
   (left 9600)
   (check "notes-off!" (zero? (sounding probe)))
 
+  ;; A stolen note fades for 64 frames, also when blocks are shorter
+  (doseq [n [100 1 2]] (note-on! probe n 1) (left 256))
+  (note-on! probe 50 1)
+  (note-off! probe 50)
+  (let [o (left 80 8)]
+    (check "short blocks don't shorten the fade of a stolen note" (< (max-step (take 64 o)) 0.02))
+    (check "and the new note still sounds" (close? 0.53 (nth o 66))))
+  (notes-off! probe)
+  (left 9600)
+
   ;; Stealing
   (doseq [n [10 20 30 40]] (note-on! probe n 1) (left 256))
   (check "with 3 voices, a 4th note replaces the oldest" (close? 0.9 (last (left 256))))

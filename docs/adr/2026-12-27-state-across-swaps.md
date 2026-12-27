@@ -54,7 +54,8 @@ So the first 2304 frames (48 ms at 48 kHz) of a new version are now rendered in 
 control thread. When the swap starts, the audio thread finds the place in them that looks most like
 the last 1024 frames heard, and starts there. If nothing is alike (correlation under 0.5), it starts
 at the beginning. The same 40 swaps then dip by less than 0.05 dB for both sounds. `swap-test`
-covers this; the engine before it dropped 7.9 and 11.5 dB in that test.
+covers this; the engine before it dropped 7.9 and 11.5 dB in that test. The user listened again on
+the same sound card and found step 4 clean.
 
 - The search takes 0.33 ms (median) on the audio thread in the JIT, 0.06 ms with `-O2`. Only one
   slot per block does it; others wait for the next block.
@@ -71,4 +72,4 @@ covers this; the engine before it dropped 7.9 and 11.5 dB in that test.
 - Warm-up runs with silent input, so it doesn't fill an effect fed by `route!`. Control calls from
   other threads wait while it renders.
 
-Not tested: listening after lining up was added, lining up at other sample rates, sounds played by notes, large edits.
+Not tested: lining up at other sample rates, sounds played by notes, large edits.

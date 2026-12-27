@@ -652,29 +652,22 @@ namespace cfaust
 
   // ---- loops -------------------------------------------------------------------
 
+  // engine/normalize-loop validates and orders notes. Guard the clock and
+  // the audio thread's fixed-size pitch array even for direct native callers.
   inline pattern new_pattern(double length)
   {
-    if(!(length >= 0.0625 && length <= 4096)) throw std::runtime_error("a loop lasts 1/16 to 4096 beats");
+    if(!(length >= 0.0625 && length <= 4096)) throw std::runtime_error("invalid pattern length");
     pattern p;
     p.length = length;
     return p;
   }
   inline void add_note(pattern &p, double at, double length, int pitch, double gain)
   {
-    if(!(at >= 0 && at < p.length)) throw std::runtime_error("a note must start within its loop");
-    if(!(length > 0 && length <= 4096)) throw std::runtime_error("a note lasts more than 0 and at most 4096 beats");
-    if(pitch < 0 || pitch > 127) throw std::runtime_error("notes go from 0 to 127");
-    if(!(gain >= 0 && gain <= 1)) throw std::runtime_error("gain goes from 0 to 1");
-    if(p.notes.size() >= 4096) throw std::runtime_error("a loop has at most 4096 notes");
+    if(pitch < 0 || pitch >= 128 || p.notes.size() >= 4096) throw std::runtime_error("invalid pattern note");
     p.notes.push_back({ at, length, pitch, float(gain) });
   }
   inline void set_loop(int i, pattern &p)
   {
-    auto const key = [](pattern::note const &n) { return std::make_pair(n.at, n.pitch); };
-    std::sort(p.notes.begin(), p.notes.end(), [&](auto const &a, auto const &b) { return key(a) < key(b); });
-    for(size_t k = 1; k < p.notes.size(); ++k)
-      if(key(p.notes[k - 1]) == key(p.notes[k]))
-        throw std::runtime_error("note " + std::to_string(p.notes[k].pitch) + " starts twice at the same time");
     std::lock_guard<std::mutex> const l{ eng.control };
     slot &s = slot_at(i);
     if(!s.newest || !s.newest->poly) throw std::runtime_error("this sound isn't played by notes; use play-poly!");

@@ -11,6 +11,10 @@ would depend on thread wake-ups, garbage collection and compiles that block the 
 
 - `(loop! synth beats notes)` gives a synth one repeating loop, as data. `steps` writes common
   rhythms briefly. Clojure functions build variations; there is no pattern language.
+- Before submitting a pattern, ClojureNative applies defaults, validates up to 4096 notes, sorts by
+  start and pitch, and rejects duplicate starts for the same pitch. Pitch must be a whole number
+  from 0 to 127; fractional pitches are no longer truncated. A rejected edit leaves the previous
+  loop in place. C++ stores the pattern and guards clock, pitch and size bounds.
 - The audio thread keeps a beat clock and starts notes itself. Render blocks are split where a
   looped note starts or ends, so notes are on time to the frame.
 - Loops of n beats start at multiples of n on one clock, so synths stay together and a changed loop
@@ -30,6 +34,10 @@ endless generated music, but needs that thread to stay ahead of every pause.
 `loop-test`: at 3000 frames per beat, note starts and ends were at the expected frames for blocks
 of 7, 64, 100, 256 and 1000 frames. 60 new loops and 60 redefinitions while playing gave no xruns
 on the null driver, with a worst block of about 0.25 ms, and the clock followed real time.
+
+After moving construction to ClojureNative, `loop-test` passed in JIT and both AOT modes with
+out-of-order input, a rejected replacement, 4096 notes and an infinite input sequence (rejected).
+This did not measure construction latency at the note limit or test real audio hardware.
 
 `spikes/dense_loops.jank` measures two more things, offline in the VM:
 

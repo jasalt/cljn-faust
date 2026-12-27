@@ -40,6 +40,9 @@
   (check "steps" (= [[0.0 48 1.0] [2.0 60 1.0] [2.0 64 1.0] [3.0 62 0.5] [3.5 64 0.5]]
                     (steps 4 [48 nil #{64 60} [62 64]])))
   (check "steps of nothing" (= [] (steps 4 [])))
+  (check "order by start then pitch, with defaults and explicit zero gain"
+         (= [[0.0 60 1.0 0.8] [0.0 64 0.5 0.0] [1.0 48 1.0 0.8]]
+            (e/normalize-loop 2 [[1 48] [0 64 0.5 0] [0 60]])))
 
   (left 6000) ; two beats, in which the gain reaches 1
   ;; Nothing is rendered in between, as when audio starts last
@@ -52,7 +55,9 @@
   (left 256)
   (doseq [block [256 64 100 1000 7]]
     (to-beat-multiple 2)
-    (loop! probe 2 [[0 50 0.5] [0.7 70 0.3] [1 100 1]])
+    (loop! probe 2 [[1 100 1] [0 50 0.5] [0.7 70 0.3]])
+    (check "a rejected edit leaves the pending loop intact"
+           (error-of #(loop! probe 2 [[1 60] [0 70] [1.0 60 2]])))
     (let [got (changes (left 12000 block))]
       (check (str "every note is on time to the frame, block " block)
              (= got (into [[0 50] [1500 0] [2100 70] [3000 100]]
@@ -121,8 +126,12 @@
   (stop!)
   (play-poly! probe 4)
   (doseq [[beats notes message] [[0 [] "1/16"] [4 [[4 60]] "within its loop"] [4 [[0 128]] "0 to 127"]
-                                 [4 [[0 60 0]] "more than 0"] [4 [[0 60 1 2]] "gain"] [4 [[1 60] [1 60 2]] "twice"]]]
+                                 [4 [[0 60 0]] "more than 0"] [4 [[0 60 1 2]] "gain"] [4 [[1 60] [1 60 2]] "twice"]
+                                 [4 [[0 60.5]] "0 to 127"] [4 [[0 4294967296]] "0 to 127"]
+                                 [4 (repeat [0 60]) "4096 notes"]]]
     (check (str "refused: " message) (re-find (re-pattern message) (or (error-of #(loop! probe beats notes)) ""))))
+  (check "4096 notes fit"
+         (nil? (loop! probe 4096 (map (fn [i] [i 60]) (range 4095 -1 -1)))))
   (check "bad tempo" (and (error-of #(set-tempo! 0)) (error-of #(set-tempo! 1001))))
   (stop!)
   (left 512)

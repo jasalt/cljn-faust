@@ -63,6 +63,7 @@ namespace cfaust
     ::dsp *instance{ nullptr };
     std::vector<std::vector<float>> in, out;
     std::vector<float *> ip, op;
+    std::vector<std::unique_ptr<param>> params;
 
     voice(processor_ref p, int sr) : owner{ std::move(p) }
     {
@@ -75,6 +76,9 @@ namespace cfaust
         out.assign(instance->getNumOutputs(), std::vector<float>(max_block));
         for(auto &v : in) ip.push_back(v.data());
         for(auto &v : out) op.push_back(v.data());
+        param_collector ui;
+        instance->buildUserInterface(&ui);
+        params = std::move(ui.params);
       }
       ++live_voices;
     }
@@ -88,7 +92,40 @@ namespace cfaust
       --live_voices;
     }
 
-    void compute(int n) { if(instance) instance->compute(n, ip.data(), op.data()); }
+    void compute(int n)
+    {
+      if(!instance) return;
+      for(auto &p : params) *p->zone = p->value.load(std::memory_order_relaxed);
+      instance->compute(n, ip.data(), op.data());
+    }
+
+    // Values the user has set keep going; the others take the new defaults.
+    void carry_params(voice const &old)
+    {
+      for(auto &p : params)
+        for(auto const &q : old.params)
+          if(q->touched && q->path == p->path) p->set(q->value.load(std::memory_order_relaxed));
+    }
+
+    // Parameters with this path, or else with this label. Several may share a
+    // path; a label that means different paths is an error.
+    std::vector<param *> find_params(std::string const &name) const
+    {
+      std::vector<param *> r;
+      for(auto &p : params) if(p->path == name) r.push_back(p.get());
+      if(!r.empty()) return r;
+      for(auto &p : params) if(p->label == name) r.push_back(p.get());
+      std::string known;
+      if(r.empty())
+      {
+        for(auto &p : params) known += (known.empty() ? "" : ", ") + p->path;
+        throw std::runtime_error("no parameter named \"" + name + "\"; there " + (known.empty() ? "are none" : "is: " + known));
+      }
+      for(auto *p : r)
+        if(p->path != r[0]->path)
+          throw std::runtime_error("parameter \"" + name + "\" is ambiguous: " + r[0]->path + " or " + p->path);
+      return r;
+    }
 
     // Mono goes to both sides; channels beyond the second are dropped.
     float sample(int channel, int i) const
@@ -139,6 +176,7 @@ namespace cfaust
     float last_gain{ 0.5f };
 
     // Control side, guarded by `control`
+    voice *newest{ nullptr }; // last one handed over: pending or current, so alive
     std::mutex control;
     driver_kind driver{ driver_kind::none };
     int sr{ 48000 };
@@ -260,14 +298,64 @@ namespace cfaust
   inline void hand_over(processor_ref p)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
+    voice *v = new voice{ std::move(p), eng.sr };
+    if(eng.newest) v->carry_params(*eng.newest);
+    eng.newest = v;
     // A pending voice the audio side never took is still ours to free.
-    delete eng.pending.exchange(new voice{ std::move(p), eng.sr }, std::memory_order_acq_rel);
+    delete eng.pending.exchange(v, std::memory_order_acq_rel);
     eng.collect_locked();
   }
   inline void play_processor(long long id) { hand_over(get_processor(id)); }
   inline void play_silence() { hand_over(nullptr); }
 
   inline int collect() { std::lock_guard<std::mutex> const l{ eng.control }; return eng.collect_locked(); }
+
+  // ---- parameters of the newest voice ---------------------------------------------
+
+  inline std::vector<param *> newest_params(std::string const &name)
+  {
+    if(!eng.newest) throw std::runtime_error("nothing is playing");
+    return eng.newest->find_params(name);
+  }
+  inline void check_param(std::string const &name)
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    newest_params(name);
+  }
+  // Clamps to the parameter's range and returns the value used.
+  inline double set_param(std::string const &name, double v)
+  {
+    if(!std::isfinite(v)) throw std::runtime_error("parameter values must be finite");
+    std::lock_guard<std::mutex> const l{ eng.control };
+    double used = v;
+    for(auto *p : newest_params(name)) used = p->set(float(v));
+    return used;
+  }
+  inline int param_count()
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    return eng.newest ? int(eng.newest->params.size()) : 0;
+  }
+  inline param const &param_at(int i) // caller holds `control`
+  {
+    if(!eng.newest || i < 0 || size_t(i) >= eng.newest->params.size()) throw std::runtime_error("no such parameter");
+    return *eng.newest->params[i];
+  }
+  inline std::string param_path(int i) { std::lock_guard<std::mutex> const l{ eng.control }; return param_at(i).path; }
+  // field: 0 value, 1 default, 2 lowest, 3 highest, 4 step
+  inline double param_number(int i, int field)
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    param const &p = param_at(i);
+    switch(field)
+    {
+      case 0: return p.value.load(std::memory_order_relaxed);
+      case 1: return p.init;
+      case 2: return p.lo;
+      case 3: return p.hi;
+      default: return p.step;
+    }
+  }
 
   inline void set_gain(double g)
   {

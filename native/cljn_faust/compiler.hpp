@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cljn_faust/locale.hpp>
+#include <cljn_faust/params.hpp>
 
 #include <faust/dsp/interpreter-dsp.h>
 #include <faust/dsp/libfaust-box.h>
@@ -187,7 +188,7 @@ namespace cfaust
     char const *av[] = { "-I", lib_dir.c_str(), nullptr };
     int in = 0, out = 0;
     std::string err;
-    Box const b = DSPToBoxes("import", src, 2, av, &in, &out, err);
+    Box const b = DSPToBoxes(root_name, src, 2, av, &in, &out, err);
     if(!b) throw std::runtime_error(err.empty() ? "Faust import failed" : err);
     return keep(b);
   }
@@ -200,9 +201,14 @@ namespace cfaust
     return outputs ? out : in;
   }
 
+  inline std::atomic<long long> compile_count{ 0 };
+  inline long long compiles() { return compile_count.load(); }
+
   // Compiles to a new processor and returns its id.
-  inline long long compile_box(long long h, std::string const &name, bool interpreter)
+  inline long long compile_box(long long h, bool interpreter)
   {
+    ++compile_count;
+    std::string const name{ root_name };
     Box const b = box_of(h);
     std::string err;
     llvm_dsp_factory *l = nullptr;

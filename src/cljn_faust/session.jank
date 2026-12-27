@@ -53,7 +53,7 @@
   ([box backend]
    (when-not (contains? #{:llvm :interpreter} backend)
      (throw (ex-info (str "unknown backend " backend) {:backend backend})))
-   (cpp/cfaust.compile_box box "cljn_faust" (= backend :interpreter))))
+   (cpp/cfaust.compile_box box (= backend :interpreter))))
 
 ;; Processors
 
@@ -64,6 +64,7 @@
   (cpp/cfaust.free_processor processor))
 (defn processor-inputs [processor] (cpp/cfaust.processor_inputs processor))
 (defn processor-outputs [processor] (cpp/cfaust.processor_outputs processor))
+(defn compiles "How many times libfaust has compiled a graph." [] (cpp/cfaust.compiles))
 (defn live-processors [] (cpp/cfaust.live_processor_count))
 
 (defn render

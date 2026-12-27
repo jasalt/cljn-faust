@@ -22,7 +22,8 @@
 (defn stop-audio! [] (cpp/cfaust.stop_audio) nil)
 
 (defn play!
-  "Crossfades to a fresh instance of a processor."
+  "Crossfades to a fresh instance of a processor. Parameters set with `ctl!`
+  keep their values where the new sound has the same path."
   [processor]
   (cpp/cfaust.play_processor processor)
   processor)
@@ -30,6 +31,35 @@
 (defn silence! "Fades out." [] (cpp/cfaust.play_silence) nil)
 (defn set-gain! [gain] (cpp/cfaust.set_gain gain) gain)
 (defn set-fade! "Crossfade time in ms." [ms] (cpp/cfaust.set_fade_ms ms) ms)
+
+(defn param-name [k] (if (keyword? k) (name k) k))
+
+(defn ctl!
+  "Sets parameters of the newest sound: (ctl! :freq 220 :cutoff 900). A name is
+  a label, or a path such as \"env/attack\". Never compiles. Values are clamped
+  to the parameter's range; returns the values used. If a name is unknown or
+  ambiguous, throws without changing anything."
+  [& kvs]
+  (when (odd? (count kvs))
+    (throw (ex-info "ctl! takes names and values in pairs" {:args kvs})))
+  (let [pairs (partition 2 kvs)]
+    (doseq [[k v] pairs]
+      (when-not (number? v)
+        (throw (ex-info (str "value of " k " must be a number") {:name k :value v})))
+      (cpp/cfaust.check_param (param-name k)))
+    (into {} (mapv (fn [[k v]] [k (cpp/cfaust.set_param (param-name k) (double v))]) pairs))))
+
+(defn params
+  "Parameters of the newest sound."
+  []
+  (mapv (fn [i]
+          {:path (cpp/cfaust.param_path i)
+           :value (cpp/cfaust.param_number i 0)
+           :default (cpp/cfaust.param_number i 1)
+           :min (cpp/cfaust.param_number i 2)
+           :max (cpp/cfaust.param_number i 3)
+           :step (cpp/cfaust.param_number i 4)})
+        (range (cpp/cfaust.param_count))))
 
 (defn collect!
   "Frees replaced voices; returns how many. `play!` does this too."

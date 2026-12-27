@@ -29,3 +29,15 @@ Pass `JANK_FLAGS=-O1 ./dev <ns>` before measuring code compiled through `cpp/raw
 ## Faust breaks under a digit-grouping locale
 
 See [the locale ADR](adr/2026-12-27-classic-locale-for-libfaust.md).
+
+## Dividing by zero can kill the process
+
+Seen in ClojureNative `5e6b01ef1`: `(/ @n @n)` with `n` holding `0.0` dies with SIGSEGV, and
+`(/ 1 0)` with SIGFPE, both inside a `try`. `(/ 1.0 0.0)` with literals gives `Infinity`. **Do:**
+check divisors in control code, and write `##NaN` or `##Inf` when you need them. Division inside a
+graph (`[:/ a b]`) runs in Faust and isn't affected.
+
+## Faust names the root UI group after the program
+
+A box imported with `DSPToBoxes` keeps the name given there as its root group, not the name of the
+final processor. Both use `cfaust::root_name`, so that it can be left out of parameter paths.

@@ -1,0 +1,138 @@
+(ns rt-null
+  "The typed kernel inside the engine, on the paced null driver. Run it with
+  spikes/rt-null, which patches a copy of the engine:
+    spikes/rt-null check                         swap-test, same output
+    spikes/rt-null loops cpp|typed               loop-test, which needs a clock at 0
+    spikes/rt-null pairs <block> <s> <pairs> [no-eval]
+    spikes/rt-null same <block> <s> <pairs> [no-eval]    C++ against itself
+    spikes/rt-null soak <block> <s> [no-eval]    typed only"
+  (:require [cljn-faust.cache :as cache]
+            [cljn-faust.engine :as e]
+            [cljn-faust.loop-test :as loop-test]
+            [cljn-faust.sounds :as x]
+            [cljn-faust.swap-test :as swap-test]
+            [cljn-faust.synth :as y]
+            [cljn-faust.timer :as timer]
+            [rt-kernel-macro :refer [deflikeness]])
+  (:include "rt_null.hpp"))
+
+(deflikeness)
+
+(def same? "C++ in both places, to see the noise of a pair." (atom false))
+
+(defn select! [typed]
+  (if (and (= 1 typed) (not @same?))
+    (cpp/rt_null.select cpp/rt_abi.typed_likeness)
+    (cpp/rt_null.select_cpp)))
+
+(defn tone [k]
+  (y/define! "rt/tone" [:* 0.2 [:faust "fi.lowpass(2)" (+ 400 (mod (* 37 k) 3000)) [:faust "os.sawtooth" 110]]]))
+
+(defn organ [i]
+  (y/define! (str "rt/organ" i)
+             (let [gate [:slider "gate" 0 0 1 1]
+                   f (x/midi->hz [:slider "note" 60 0 127 1])]
+               [:* 0.02 (x/adsr 0.005 0.1 0.6 0.05 gate)
+                (x/resonant-lowpass 2000 2 [:+ (x/saw f) (x/saw [:* 1.01 f])])])))
+
+(defn notes [i]
+  (mapv (fn [k] [(+ (* k 0.125) (* i 0.0037)) (+ 40 (mod (* 7 (+ k i)) 40)) 0.1]) (range 32)))
+
+(defn output-hash
+  "30 swaps of a saw, offline, at different places in its period."
+  [typed]
+  (select! typed)
+  (cache/clear!)
+  (y/play! (tone 0))
+  (cpp/rt_null.hash_reset)
+  (cpp/rt_null.hash_capture (cpp/int 24000))
+  (doseq [k (range 1 31)]
+    (tone k)
+    (cpp/rt_null.hash_capture (cpp/int (+ 4800 (* 61 k)))))
+  (y/stop!)
+  (cpp/cfaust.capture 9600 256)
+  (cpp/rt_null.hash_value))
+
+(defn check-all []
+  (e/set-gain! 1.0)
+  (e/set-fade! 20)
+  (cpp/cfaust.capture 256 256) ; the gain ramps from its old value in the first block
+  (let [hashes (mapv output-hash [0 1 1 0])]
+    (println (pr-str {:output-hashes hashes}))
+    (when-not (apply = hashes) (throw (ex-info "output differs" {}))))
+  (doseq [typed [0 1]]
+    (println "== swap-test with" (if (= 1 typed) "typed" "cpp"))
+    (select! typed)
+    (swap-test/-main)))
+
+;; 14 dense loops into the mix, a reverb, and a tone routed into it that is
+;; recompiled all the time. So all 16 slots are in use, and recorded.
+(defn setup! [dense]
+  (e/set-gain! 0.5)
+  (e/set-fade! 20)
+  (y/set-tempo! 120)
+  (doseq [i (range dense)]
+    (let [s (organ i)]
+      (y/play-poly! s 4)
+      (y/loop! s 4 (notes i))))
+  (let [room (y/define! "rt/room" (x/reverb 3 0.3 [:left :right]))
+        t (tone 0)]
+    (y/play! room)
+    (y/play! t)
+    (y/route! t room)))
+
+(defn work!
+  "Swaps, and with `busy` also allocates, collects and evaluates, for s seconds."
+  [s busy eval?]
+  (let [start (timer/now-ns)]
+    (loop [k 1]
+      (when (< (timer/elapsed-ms start) (* 1000.0 s))
+        (tone k)
+        (when busy
+          (reduce + (map inc (range 20000)))
+          (cpp/GC_gcollect)
+          (when (and eval? (zero? (mod k 10)))
+            (eval (list 'fn ['x] (list '+ 'x k)))))
+        (cpp/jank.runtime.sleep 60)
+        (recur (inc k))))))
+
+(defn run-one! [typed busy block s round dense eval?]
+  (let [file (str "/tmp/rt-null-" block ".wav")]
+    (cache/clear!)
+    (select! typed)
+    (setup! dense)
+    (cpp/rt_null.prepare (cpp/int s) (cpp/int block))
+    (e/start-audio! :null 48000 block)
+    (cpp/jank.runtime.sleep 500)
+    (e/record! file)
+    (cpp/rt_null.begin)
+    (work! s busy eval?)
+    (cpp/rt_null.end)
+    (let [r (e/stop-recording!)]
+      (e/stop-audio!)
+      (cpp/rt_null.report (cpp/int typed) (if busy "busy" "swaps") (cpp/int block) (cpp/int round) (:dropped-frames r)))
+    (y/stop!)
+    (cpp/cfaust.capture 9600 256)))
+
+(defn pairs! [block s n dense eval?]
+  (doseq [busy [false true] round (range n)]
+    (doseq [typed (if (even? round) [0 1] [1 0])]
+      (run-one! typed busy block s round dense eval?))
+    (cpp/rt_null.pair (if busy "busy" "swaps") (cpp/int block) (cpp/int round))))
+
+(defn run-mode [mode args]
+  (if (= mode "loops")
+    (do (select! (if (= "typed" (first args)) 1 0)) (loop-test/-main))
+  (let [eval? (not= "no-eval" (last args))
+        [block s n] (map parse-long (remove #(= "no-eval" %) args))]
+    (case mode
+      "check" (check-all)
+      "pairs" (pairs! block s n 14 eval?)
+      "same" (do (reset! same? true) (pairs! block s n 14 eval?))
+      "soak" (run-one! 1 true block s 0 14 eval?))
+    (println "{:rt-null :done}"))))
+
+(defn -main [mode & args]
+  (try (run-mode mode args)
+       (catch cpp/std.exception e
+         (throw (ex-info (str (cpp/.what e)) {})))))

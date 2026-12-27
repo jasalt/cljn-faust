@@ -1,6 +1,6 @@
 # Can ClojureNative run part of the audio callback?
 
-Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **A typed kernel generated from Clojure forms matches C++ on an unregistered native thread at `-O2`; nothing has run in an audio driver yet.**
+Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **Yes for one kernel at `-O2`, on the null driver. It is not measurably faster than C++, so [C++ stays](adr/2026-12-27-cpp-audio-callback.md). Not tried on a sound card.**
 
 Can we write a numerical kernel in ClojureNative and call it from an ordinary, unregistered
 native thread with no dependency on the Clojure runtime, while matching C++ output and timing?
@@ -294,6 +294,60 @@ Run `./verify full` and targeted `AOT=dynamic` and `AOT=static` checks per [test
 Then request a low-volume Fedora host A/B run of `cljn-faust.listen`, especially step 4, with
 actual sample rate, device, block sizes and PortAudio stats. No host evidence means no deployment
 recommendation. Keep the C++ fallback. Do not change the default without a separate review.
+
+### Result, 2026-12-27: works on the null driver, no reason to adopt it
+
+`spikes/rt-null` builds against a patched **copy** of `engine.hpp`, in which both score calls in
+`line_up` go through a pointer. The pointer is chosen while audio is stopped. The production engine
+is unchanged. [Raw EDN](benchmarks/2026-12-27-rt-null.edn).
+
+**Output.** In JIT `-O2`, dynamic AOT and static AOT, 30 swaps of a filtered saw gave the same output
+hash with either kernel, and `swap-test` and `loop-test` passed with both.
+
+**Load.** All 16 slots: 14 dense loops, a reverb, and a tone routed into it that is recompiled about
+every 60 ms, while recording. *Busy* adds allocation, forced GC and `eval` (no `eval` in static AOT).
+Five pairs of 10 s runs per cell. The driver thread was not registered with the GC.
+
+| Build | Frames | Missed deadlines, C++ / typed | Worst p99.9 render, share of budget | Pairs within 10%: swaps, busy |
+|---|---:|---:|---:|---:|
+| JIT `-O2` | 64 | 70 / 59 | 0.23 | 5/5, 5/5 |
+| | 128 | 0 / 0 | 0.23 | 4/5, 4/5 |
+| | 256 | 0 / 0 | 0.25 | 3/5, 5/5 |
+| Dynamic AOT | 64 | 3 / 7 | 0.38 | 3/5, 4/5 |
+| | 128 | 0 / 0 | 0.32 | 2/5, 4/5 |
+| | 256 | 0 / 0 | 0.27 | 2/5, 4/5 |
+| Static AOT | 64 | 87 / 90 | 0.37 | 3/5, 5/5 |
+| | 128 | 0 / 0 | 0.30 | 3/5, 5/5 |
+| | 256 | 0 / 0 | 0.25 | 4/5, 4/5 |
+
+No run had bad samples, audio-thread frees or dropped recording frames.
+
+- **128 and 256 frames:** no missed deadline with either kernel. The typed kernel also ran 10 minutes
+  busy at each size in JIT `-O2`: 225,318 and 112,649 blocks, about 5,000 searches each, no misses,
+  p99.9 at 0.25 and 0.22 of the budget, longest render 2.2 of 2.7 ms and 3.0 of 5.3 ms.
+- **64 frames: fails the no-miss gate**, for C++ too (160 misses against 156, in about 227,000 blocks
+  each). In all but four of these blocks the render itself fitted the budget and the thread had
+  started late. No render used more CPU time than the budget. So this VM can't judge 64 frames, and
+  no soak was run there.
+- **The 10% gate is inconclusive.** 21 of 90 pairs failed it: 17 on p99.9 and 4 on the median, the
+  worst median ratio being 1.16. Over all pairs the middle median ratio was 1.01. C++ compared with
+  itself in dynamic AOT also failed 5 of 20 pairs, all on p99.9; its median ratios were 0.87 to 1.09.
+  A 10 s run has only about 1,900 to 7,500 blocks, so p99.9 rests on two to eight of them.
+
+**Not established.** A sound card, a real-time priority thread, default JIT, soaks in AOT builds,
+separate silent or steady workloads, sanitizer runs, other kernels.
+
+```sh
+spikes/rt-null check                       # in the dev shell; AOT=dynamic or static as usual
+spikes/rt-null loops typed                 # or cpp
+spikes/rt-null pairs 128 10 5              # frames, seconds, pairs; add no-eval for static AOT
+spikes/rt-null soak 128 600
+AOT=dynamic spikes/rt-null same 128 10 5   # C++ against itself
+```
+
+**What would reopen this:** a kernel that must change at the REPL, or one that is awkward in C++. Then
+start with the null driver at 128 frames, use runs long enough for p99.9 and compare C++ with itself
+first. Before any use, A/B it on the Fedora host.
 
 ## Evidence to publish
 

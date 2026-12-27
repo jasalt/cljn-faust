@@ -21,6 +21,7 @@
 | [live-ui](2026-12-27-live-ui.md) | Accepted | A cljn-qt window polls the engine; Qt only in the `ui` shell |
 | [note-loops](2026-12-27-note-loops.md) | Accepted | One note loop per synth, timed by the audio thread |
 | [recording](2026-12-27-recording.md) | Accepted | Output goes through a ring to a writer thread; drops are counted |
+| [cpp-audio-callback](2026-12-27-cpp-audio-callback.md) | Accepted | The callback stays C++; a ClojureNative kernel works but gains nothing |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is
 tracked in beads (`bd ready`), not here.

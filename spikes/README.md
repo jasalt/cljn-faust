@@ -9,6 +9,8 @@ Throwaway probes behind the ADRs in `docs/adr/`. Not project code.
 - `aot_static.jank`: runtime Faust compiles in a static AOT binary.
 - `signals.jank`: the same graphs through Boxes and Signals, and named inputs lowered to Boxes.
 - `swap_state.jank`: level drops after a swap, for several fades and warm-ups.
+- `rt-null`, `rt_null.jank`: a ClojureNative kernel in a patched copy of the engine, on the null
+  driver. The copy is of the engine at `48fdb17`.
 
 ```sh
 nix develop -c ./dev angles

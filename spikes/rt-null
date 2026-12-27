@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs rt-null against a patched copy of engine.hpp. The real one isn't touched.
+# In the dev shell: [AOT=dynamic|static] spikes/rt-null [args, see rt_null.jank]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dir=target/rt-null-engine
+mkdir -p "$dir/cljn_faust"
+# The engine and helpers of the experiment; the alignment search has changed since.
+at=48fdb17
+git show "$at:native/cljn_faust/engine.hpp" > "$dir/engine.orig.hpp"
+git show "$at:spikes/rt_kernels.hpp" > "$dir/rt_kernels.hpp"
+cp -f spikes/rt_null.hpp "$dir/"
+patch -s -o "$dir/cljn_faust/engine.hpp" "$dir/engine.orig.hpp" spikes/rt_null_engine.patch
+# These flags come before -I native.
+JANK_FLAGS="-O2 -I $dir" exec ./dev rt-null "$@"

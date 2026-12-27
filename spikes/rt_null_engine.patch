@@ -1,0 +1,92 @@
+--- a/engine.hpp	2026-12-27 16:17:52.951789755 +0200
++++ b/engine.hpp	2026-12-27 16:17:52.968128736 +0200
+@@ -16,6 +16,8 @@
+ #include <cljn_faust/recorder.hpp>
+ 
+ #include <portaudio.h>
++#include <ctime>
++extern "C" int GC_thread_is_registered(void);
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -70,6 +72,22 @@
+     return (ab - sa * sb * k) / std::sqrt(va * vb);
+   }
+ 
++  // Spike only: the score behind a pointer, and a trace of the null driver.
++  // Change the pointer and the vectors only while no driver runs.
++  using rt_score_fn = float (*)(float const *, float const *, int);
++  inline rt_score_fn rt_score{ &likeness };
++  struct rt_block { int late, took, cpu; }; // ns
++  inline std::vector<rt_block> rt_blocks;
++  inline std::vector<int> rt_searches;
++  inline std::atomic<size_t> rt_block_count{ 0 }, rt_search_count{ 0 };
++  inline std::atomic<bool> rt_on{ false }, rt_registered{ true };
++  inline long long rt_cpu()
++  {
++    timespec t;
++    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
++    return t.tv_sec * 1000000000LL + t.tv_nsec;
++  }
++
+   // An instrument playing in a slot. The bases are in this order so that the
+   // instances are deleted before their code.
+   struct voice : code_owner, instrument
+@@ -121,14 +139,14 @@
+       float best = -1;
+       for(int k = 0; k <= (lead_frames - match_frames) / coarse; ++k)
+       {
+-        float const l = likeness(sums, lead_coarse.data() + k, match_frames / coarse);
++        float const l = rt_score(sums, lead_coarse.data() + k, match_frames / coarse);
+         if(l > best) { best = l; at = k * coarse; }
+       }
+       int const from = std::max(0, at - coarse), to = std::min(lead_frames - match_frames, at + coarse);
+       best = -1;
+       for(int k = from; k <= to; ++k)
+       {
+-        float const l = likeness(heard, lead_mix.data() + k, match_frames);
++        float const l = rt_score(heard, lead_mix.data() + k, match_frames);
+         if(l > best) { best = l; at = k; }
+       }
+       lead_pos = best > 0.5f ? at + match_frames : 0;
+@@ -299,7 +317,14 @@
+         lined_up = true;
+         float last[match_frames];
+         std::rotate_copy(heard, heard + heard_pos, heard + match_frames, last);
++        auto const rt_begin = std::chrono::steady_clock::now();
+         v->line_up(last);
++        size_t const rt_i = rt_search_count.load(std::memory_order_relaxed);
++        if(rt_on.load(std::memory_order_acquire) && rt_i < rt_searches.size())
++        {
++          rt_searches[rt_i] = int((std::chrono::steady_clock::now() - rt_begin).count());
++          rt_search_count.store(rt_i + 1, std::memory_order_release);
++        }
+       }
+       return true;
+     }
+@@ -748,13 +773,25 @@
+       std::vector<float> buf(size_t(frames) * 2);
+       auto const period = std::chrono::nanoseconds(static_cast<long long>(1e9 * frames / sr));
+       auto next = std::chrono::steady_clock::now() + period;
++      auto rt_ideal = next - period;
++      rt_registered = GC_thread_is_registered() != 0;
+       while(eng.null_run.load(std::memory_order_relaxed))
+       {
++        auto const rt_begin = std::chrono::steady_clock::now();
++        auto const rt_cpu0 = rt_cpu();
+         eng.render(buf.data(), frames);
++        auto const rt_cpu1 = rt_cpu();
+         // Like a sound card: a block finished after its deadline is an xrun.
+         auto const now = std::chrono::steady_clock::now();
++        size_t const rt_i = rt_block_count.load(std::memory_order_relaxed);
++        if(rt_on.load(std::memory_order_acquire) && rt_i < rt_blocks.size())
++        {
++          rt_blocks[rt_i] = { int((rt_begin - rt_ideal).count()), int((now - rt_begin).count()), int(rt_cpu1 - rt_cpu0) };
++          rt_block_count.store(rt_i + 1, std::memory_order_release);
++        }
+         if(now > next) { eng.xruns.fetch_add(1, std::memory_order_relaxed); next = now; }
+         std::this_thread::sleep_until(next);
++        rt_ideal = next;
+         next += period;
+       }
+     } };

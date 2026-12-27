@@ -44,7 +44,19 @@
   (check "unknown library function is an error" (some? (error-of #(s/with-session (s/faust "os.nope(1)")))))
   (check "exception thrown by user code gets out"
          (= "mine" (error-of #(s/with-session (throw (ex-info "mine" {}))))))
-  (check "box outside a session is an error" (some? (error-of #(s/wire))))
+  (check "leaf constructors require a session"
+         (every? #(re-find #"no Faust compiler session" (or (error-of %) ""))
+                 [s/wire s/cut #(s/int-const 1) #(s/real-const 0.5)]))
+  (s/with-session
+    (check "integer constants accept both signed 32-bit limits"
+           (every? #(= 1 (s/outputs (s/int-const %))) [-2147483648 2147483647]))
+    (check "out-of-range constants fail before narrowing"
+           (every? (fn [n] (re-find #"32 bits" (or (error-of #(s/int-const n)) "")))
+                   [-2147483649 2147483648]))
+    (check "split and merge preserve the expected arity"
+           (let [pair (s/par-box (s/wire) (s/wire))
+                 b (s/merge-box (s/split-box (s/wire) pair) (s/wire))]
+             (= [1 1] [(s/inputs b) (s/outputs b)]))))
   (check "box from an old session is an error"
          (let [old (s/with-session (s/wire))]
            (re-find #"outside the session" (or (error-of #(s/with-session (s/seq-box old old))) ""))))

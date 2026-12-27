@@ -192,21 +192,6 @@ namespace cfaust
 
   // ---- building boxes ---------------------------------------------------------
 
-  inline long long wire() { require_session(); return keep(boxWire()); }
-  inline long long cut() { require_session(); return keep(boxCut()); }
-  inline long long int_const(long long n)
-  {
-    require_session();
-    if(n < -2147483648LL || n > 2147483647LL) throw std::runtime_error("integer constant doesn't fit in 32 bits");
-    return keep(boxInt(static_cast<int>(n)));
-  }
-  inline long long real_const(double x) { require_session(); return keep(boxReal(x)); }
-  inline long long seq(long long a, long long b) { return keep(boxSeq(box_of(a), box_of(b))); }
-  inline long long par(long long a, long long b) { return keep(boxPar(box_of(a), box_of(b))); }
-  inline long long split(long long a, long long b) { return keep(boxSplit(box_of(a), box_of(b))); }
-  inline long long merge(long long a, long long b) { return keep(boxMerge(box_of(a), box_of(b))); }
-  inline long long rec(long long a, long long b) { return keep(boxRec(box_of(a), box_of(b))); }
-
   // A box from Faust source text, with the standard library available.
   inline long long import_source(std::string const &src, std::string const &lib_dir)
   {

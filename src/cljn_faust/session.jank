@@ -3,7 +3,7 @@
 
   Boxes are integer handles, valid only inside the `with-session` that made
   them. Processors are integer ids that live until `free!`."
-  (:include "cljn_faust/compiler.hpp"))
+  (:include "cljn_faust/compiler.hpp" "faust/dsp/libfaust-box.h"))
 
 (defn call-in-session
   "Calls f with the libfaust compiler locked to this thread. Sessions can't be
@@ -18,17 +18,41 @@
 (defmacro with-session [& body]
   `(call-in-session (fn [] ~@body)))
 
-;; Boxes
+;; Check the session before calling Faust. For compositions, box_of checks
+;; both the session and the handle. Native Box pointers never leave these calls.
 
-(defn wire [] (cpp/cfaust.wire))
-(defn cut [] (cpp/cfaust.cut))
-(defn int-const [n] (cpp/cfaust.int_const n))
-(defn real-const [x] (cpp/cfaust.real_const x))
-(defn seq-box [a b] (cpp/cfaust.seq a b))
-(defn par-box [a b] (cpp/cfaust.par a b))
-(defn split-box [a b] (cpp/cfaust.split a b))
-(defn merge-box [a b] (cpp/cfaust.merge a b))
-(defn rec-box [a b] (cpp/cfaust.rec a b))
+(defn wire []
+  (cpp/cfaust.require_session)
+  (cpp/cfaust.keep (cpp/boxWire)))
+
+(defn cut []
+  (cpp/cfaust.require_session)
+  (cpp/cfaust.keep (cpp/boxCut)))
+
+(defn int-const [n]
+  (cpp/cfaust.require_session)
+  (when-not (<= -2147483648 n 2147483647)
+    (throw (ex-info "integer constant doesn't fit in 32 bits" {:value n})))
+  (cpp/cfaust.keep (cpp/boxInt (cpp/cast cpp/int n))))
+
+(defn real-const [x]
+  (cpp/cfaust.require_session)
+  (cpp/cfaust.keep (cpp/boxReal (cpp/cast cpp/double x))))
+
+(defn seq-box [a b]
+  (cpp/cfaust.keep (cpp/boxSeq (cpp/cfaust.box_of a) (cpp/cfaust.box_of b))))
+
+(defn par-box [a b]
+  (cpp/cfaust.keep (cpp/boxPar (cpp/cfaust.box_of a) (cpp/cfaust.box_of b))))
+
+(defn split-box [a b]
+  (cpp/cfaust.keep (cpp/boxSplit (cpp/cfaust.box_of a) (cpp/cfaust.box_of b))))
+
+(defn merge-box [a b]
+  (cpp/cfaust.keep (cpp/boxMerge (cpp/cfaust.box_of a) (cpp/cfaust.box_of b))))
+
+(defn rec-box [a b]
+  (cpp/cfaust.keep (cpp/boxRec (cpp/cfaust.box_of a) (cpp/cfaust.box_of b))))
 
 (defn library-dir []
   (let [dir (cpp/std.getenv "FAUST_LIBRARIES")]

@@ -12,16 +12,8 @@
             [cljn-faust.synth :as synth]
             [cljn-qt.core :as qt]
             [cljn-qt.paint :as paint]
-            [cljn-qt.ui :as qui]))
-
-(cpp/raw "#include <chrono>
-#include <clocale>
-#include <thread>
-namespace cfaust
-{
-  inline void classic_c_numbers() { std::setlocale(LC_NUMERIC, \"C\"); }
-  inline void sleep_10_ms() { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
-}")
+            [cljn-qt.ui :as qui])
+  (:include "cljn_faust/ui.hpp"))
 
 (def state "What the controls show: {:synths [{:name :slot :params}]}." (atom {:synths []}))
 (def window "Widget ids of the open window, or nil." (atom nil))

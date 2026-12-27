@@ -2,9 +2,8 @@
   "libfaust compiler sessions and compiled processors.
 
   Boxes are integer handles, valid only inside the `with-session` that made
-  them. Processors are integer ids that live until `free!`.")
-
-(cpp/raw "#include <cljn_faust/compiler.hpp>")
+  them. Processors are integer ids that live until `free!`."
+  (:include "cljn_faust/compiler.hpp"))
 
 (defn call-in-session
   "Calls f with the libfaust compiler locked to this thread. Sessions can't be

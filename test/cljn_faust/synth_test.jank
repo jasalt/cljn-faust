@@ -2,9 +2,8 @@
   (:require [cljn-faust.cache :as cache]
             [cljn-faust.engine :as e]
             [cljn-faust.session :as s]
-            [cljn-faust.synth :refer [defsynth play! ctl! stop! params playing]]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>")
+            [cljn-faust.synth :refer [defsynth play! ctl! stop! params playing]])
+  (:include "cljn_faust/timer.hpp"))
 
 (def failures (atom 0))
 

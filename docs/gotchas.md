@@ -25,7 +25,9 @@ related JIT problem.
 ## Two mistakes that only AOT builds notice
 
 - Using a native function whose header only another namespace includes. The JIT accepts it; an AOT
-  build fails with `use of undeclared identifier`. Include the header in each namespace that uses it.
+  build fails with `use of undeclared identifier`. Name the header in the `ns` form of each namespace that uses it:
+  `(:include "cljn_faust/engine.hpp")`. We keep C++ in headers this way; `cpp/raw` is left only in
+  spikes that compile C++ at runtime with `eval`, and in one-file upstream examples.
 - Defining a function named like one in `clojure.core`, such as `run!`. The JIT warns and replaces
   it; an AOT program builds, then stops at start with `run! already refers to ...`. A static program
   exits with status 0 even so. Use another name, or try `(:refer-clojure :exclude [run!])`, which

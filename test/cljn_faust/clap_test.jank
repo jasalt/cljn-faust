@@ -10,9 +10,8 @@
             [cljn-faust.session :as s]
             [cljn-faust.sounds :as x]
             [cljn-faust.synth :as y :refer [defsynth play-poly! note-on! note-off! stop!]]
-            [example-synths :as ex]))
-
-(cpp/raw "#include <cljn_faust/export_check.hpp>")
+            [example-synths :as ex])
+  (:include "cljn_faust/export_check.hpp"))
 
 (def failures (atom 0))
 (defn check [label ok]

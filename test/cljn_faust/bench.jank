@@ -5,9 +5,8 @@
             [cljn-faust.engine :as e]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
-            [cljn-faust.synth :as synth]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>")
+            [cljn-faust.synth :as synth])
+  (:include "cljn_faust/timer.hpp"))
 
 (defn ms [f] (cpp/cfaust_test.tic) (f) (cpp/cfaust_test.toc))
 (defn median [xs] (nth (sort xs) (quot (count xs) 2)))

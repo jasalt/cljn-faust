@@ -1,9 +1,8 @@
 (ns cljn-faust.cache-test
   (:require [cljn-faust.cache :as c]
             [cljn-faust.engine :as e]
-            [cljn-faust.session :as s]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>")
+            [cljn-faust.session :as s])
+  (:include "cljn_faust/timer.hpp"))
 
 (def failures (atom 0))
 

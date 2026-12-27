@@ -1,9 +1,8 @@
 (ns cljn-faust.warm-up-test
   (:require [cljn-faust.engine :as e]
             [cljn-faust.sounds :as x]
-            [cljn-faust.synth :as y :refer [play! play-poly! note-on! stop!]]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>")
+            [cljn-faust.synth :as y :refer [play! play-poly! note-on! stop!]])
+  (:include "cljn_faust/timer.hpp"))
 
 (def failures (atom 0))
 (defn check [label ok]

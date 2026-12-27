@@ -3,9 +3,8 @@
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
             [cljn-faust.sounds :as x]
-            [example-synths :as ex]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>")
+            [example-synths :as ex])
+  (:include "cljn_faust/timer.hpp"))
 
 (def failures (atom 0))
 (defn check [label ok]

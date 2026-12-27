@@ -4,9 +4,8 @@
 
   The engine makes its own instance of a processor, so the caller may `free!`
   the id right after `play!`; the code is released once it stops sounding."
-  (:require [cljn-faust.session]))
-
-(cpp/raw "#include <cljn_faust/engine.hpp>")
+  (:require [cljn-faust.session])
+  (:include "cljn_faust/engine.hpp"))
 
 (defn start-audio!
   "Starts output. driver is :portaudio (default device) or :null, which runs in

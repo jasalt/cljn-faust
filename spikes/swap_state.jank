@@ -3,9 +3,8 @@
   Run: nix develop -c ./dev swap-state"
   (:require [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
-            [cljn-faust.sounds :as x]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>")
+            [cljn-faust.sounds :as x])
+  (:include "cljn_faust/timer.hpp"))
 
 (def sr 48000)
 (def window 480)

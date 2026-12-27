@@ -4,9 +4,8 @@
   (:require [clojure.string :as str]
             [cljn-faust.graph :as graph]
             [cljn-faust.lower :as lower]
-            [cljn-faust.session :as session]))
-
-(cpp/raw "#include <cljn_faust/export.hpp>")
+            [cljn-faust.session :as session])
+  (:include "cljn_faust/export.hpp"))
 
 (defn write-program!
   "Writes a synth, or a graph, as one C++17 file and returns the path. The

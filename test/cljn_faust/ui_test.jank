@@ -7,11 +7,8 @@
             [cljn-qt.core :as qt]
             [cljn-qt.test :as t]
             [cljn-qt.ui :as qui]
-            [example-synths :as ex]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>
-#include <clocale>
-namespace cfaust_test { inline std::string decimal_point() { return std::localeconv()->decimal_point; } }")
+            [example-synths :as ex])
+  (:include "cljn_faust/ui_check.hpp" "cljn_faust/timer.hpp"))
 
 (def failures (atom 0))
 (defn check [label ok]

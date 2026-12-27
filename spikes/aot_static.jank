@@ -1,8 +1,6 @@
 (ns aot-static
-  "libfaust compiling at runtime in a static-runtime AOT binary: no eval here.")
-
-(cpp/raw "#include <cljn_faust/locale.hpp>
-#include <cljn_faust/native_test.hpp>")
+  "libfaust compiling at runtime in a static-runtime AOT binary: no eval here."
+  (:include "cljn_faust/locale.hpp" "cljn_faust/native_test.hpp"))
 
 (defn -main [& _]
   (cpp/cfaust.use_classic_numbers)

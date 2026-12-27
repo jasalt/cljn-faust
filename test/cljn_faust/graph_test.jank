@@ -1,10 +1,8 @@
 (ns cljn-faust.graph-test
   (:require [cljn-faust.graph :as g]
             [cljn-faust.lower :as l]
-            [cljn-faust.session :as s]))
-
-(cpp/raw "#include <cljn_faust/compiler.hpp>
-#include <cljn_faust/timer.hpp>")
+            [cljn-faust.session :as s])
+  (:include "cljn_faust/compiler.hpp" "cljn_faust/timer.hpp"))
 
 (def failures (atom 0))
 

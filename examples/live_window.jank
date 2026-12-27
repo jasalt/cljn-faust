@@ -5,9 +5,8 @@
   (:require [cljn-faust.synth :refer [play! stop! start-audio! stop-audio!]]
             [cljn-faust.ui :as ui]
             [cljn-qt.core :as qt]
-            [example-synths :as ex]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>")
+            [example-synths :as ex])
+  (:include "cljn_faust/timer.hpp"))
 
 (defn -main [& args]
   (start-audio! (if (= "null" (first args)) :null :portaudio))

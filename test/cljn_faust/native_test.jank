@@ -1,8 +1,6 @@
 (ns cljn-faust.native-test
-  "libfaust inside the ClojureNative process: LLVM coexistence and locale.")
-
-(cpp/raw "#include <cljn_faust/locale.hpp>
-#include <cljn_faust/native_test.hpp>")
+  "libfaust inside the ClojureNative process: LLVM coexistence and locale."
+  (:include "cljn_faust/locale.hpp" "cljn_faust/native_test.hpp"))
 
 (def failures (atom 0))
 

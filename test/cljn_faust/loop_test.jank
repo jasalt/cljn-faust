@@ -1,8 +1,7 @@
 (ns cljn-faust.loop-test
   (:require [cljn-faust.engine :as e]
-            [cljn-faust.synth :as y :refer [defsynth play! play-poly! loop! steps set-tempo! notes-off! stop!]]))
-
-(cpp/raw "#include <cljn_faust/timer.hpp>")
+            [cljn-faust.synth :as y :refer [defsynth play! play-poly! loop! steps set-tempo! notes-off! stop!]])
+  (:include "cljn_faust/timer.hpp"))
 
 (def failures (atom 0))
 (defn check [label ok]

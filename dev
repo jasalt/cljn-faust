@@ -30,7 +30,9 @@ shift
 if [ -n "${AOT:-}" ]; then
   dir=target/aot-$AOT/$ns
   rm -rf "$dir" # compiled modules don't notice changed headers
-  "$JANK" -O2 --runtime "$AOT" --target-dir "$dir" "${flags[@]}" compile "$ns" --name program
+  mkdir -p "$dir/tmp" # the compiler leaves a 72 MB object file there
+  TMPDIR=$PWD/$dir/tmp "$JANK" -O2 --runtime "$AOT" --target-dir "$dir" "${flags[@]}" compile "$ns" --name program
+  rm -rf "$dir/tmp"
   exec "$dir/program" "$@"
 fi
 exec "$JANK" "${flags[@]}" run-main "$ns" ${@+-- "$@"}

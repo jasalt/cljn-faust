@@ -22,7 +22,7 @@ Later the same day the whole test suite was built with `-O2` and run in both run
 
 | | dynamic | static |
 |---|---|---|
-| Tests | all 15 pass | 14 pass; `native-test` needs `eval` |
+| Tests | all 14 pass | 13 pass; `native-test` needs `eval` |
 | Program size | 86 to 91 MB | 9.5 to 13 MB, without the window |
 | Build time | 9 to 48 s | 10 to 44 s, without the window |
 | First window with two synths (JIT: 5.5 to 5.8 s) | 0.22 s | 0.12 s |

@@ -99,6 +99,14 @@
          (agree? {:inputs []
                   :outputs [[:faust "fi.lowpass(2)" [:+ 1000 [:* 500 [:faust "os.osc" 3]]]
                              [:* 0.3 [:faust "os.sawtooth" [:slider "freq" 110 20 2000 0.1]]]]]}))
+  (check "os., fi. and en. functions work together, and the gate opens the envelope"
+         (let [graph {:inputs [:gate]
+                      :outputs [[:* [:faust "en.adsr" 0.01 0.1 0.5 0.2 :gate]
+                                 [:faust "fi.lowpass(2)" 1200 [:faust "os.sawtooth" 110]]]]}
+               peak (fn [backend gate] (reduce max (map abs (first (out graph backend 4800 gate)))))]
+           (and (close? 0.0 (peak :llvm 0.0))
+                (> (peak :llvm 1.0) 0.5)
+                (close? (peak :llvm 1.0) (peak :interpreter 1.0)))))
   (check "library arity error names the expression"
          (re-find #"fi.lowpass" (str (:message (error-of #(l/compile-graph (mono [:faust "fi.lowpass(2)" :x])))))))
 

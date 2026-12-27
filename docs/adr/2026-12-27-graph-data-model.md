@@ -2,7 +2,7 @@
 
 - Date: 2026-12-27
 - Status: Accepted
-- Beads: cljn-faust-s8o.5, cljn-faust-s8o.6
+- Beads: cljn-faust-s8o.5, cljn-faust-s8o.6, cljn-faust-s8o.7
 
 ## Decision
 
@@ -23,6 +23,10 @@ full list is in `src/cljn_faust/graph.jank`.
 checks the values against known results, except `:<=`, where only agreement is checked. It also
 covers nested feedback, shadowing and eight kinds of invalid graph. An expression nested 18 deep
 with 2^18 paths compiled in about 150 ms.
+
+Library import cost, one run in the VM: about 50 ms for the first import in a process, then 0.4 to
+12 ms per expression. Boxes can't outlive a session, so imports are cached within one session only;
+a warm three-import synth lowers in about 19 ms and compiles in about 40 ms in total.
 
 ## Consequences
 

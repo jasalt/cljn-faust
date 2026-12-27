@@ -41,7 +41,7 @@ namespace conc {
 
 
 (defn -main [& _]
-  (cpp/cljn_faust.use_classic_locale)
+  (cpp/cfaust.use_classic_numbers)
   (cpp/conc.start_audio)
   (cpp/conc.start)
   (let [bad (atom 0)]

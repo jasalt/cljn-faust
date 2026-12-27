@@ -16,7 +16,7 @@
 (defn -main [& _]
   ;; Without a grouping locale the locale test below would prove nothing.
   (check "process starts in a digit-grouping locale" (cpp/cljn_faust_test.grouping_locale))
-  (cpp/cljn_faust.use_classic_locale)
+  (cpp/cfaust.use_classic_numbers)
   (check "large constants have no digit grouping" (cpp/cljn_faust_test.large_constants_plain))
   ;; Don't go on after a locale failure: the LLVM backend would crash.
   (when (zero? @failures)

@@ -5,7 +5,7 @@
 #include <cljn_faust/native_test.hpp>")
 
 (defn -main [& _]
-  (cpp/cljn_faust.use_classic_locale)
+  (cpp/cfaust.use_classic_numbers)
   (println "large constants plain" (cpp/cljn_faust_test.large_constants_plain))
   (println "bad graph reports" (cpp/cljn_faust_test.bad_graph_reports))
   (println "backends agree"

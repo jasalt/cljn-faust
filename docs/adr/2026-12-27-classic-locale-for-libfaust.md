@@ -1,8 +1,8 @@
-# ADR: Run libfaust under the classic C++ locale
+# ADR: Run libfaust with classic C++ number formatting
 
 - Date: 2026-12-27
-- Status: Accepted (the requirement); the mechanism is provisional
-- Beads: cljn-faust-lnu
+- Status: Accepted and implemented
+- Beads: cljn-faust-lnu, cljn-faust-s8o.1
 
 ## Context
 
@@ -34,18 +34,18 @@ test therefore doesn't catch this.
 
 ## Decision
 
-Every libfaust call that parses, compiles, generates source or creates an instance must run
-under the classic C++ locale. The native helper enforces this; users don't have to set
-`LC_ALL`.
+Every compiler session first replaces the numeric facets of the global C++ locale with the
+classic ones (`use_classic_numbers` in `native/cljn_faust/locale.hpp`). It does nothing if that
+is already so, and it isn't undone afterwards. Users don't have to set `LC_ALL`.
 
-Start by setting the classic locale once at library initialisation, as the spike did.
+- Only number formatting changes. Other facets, including UTF-8 handling, stay.
+- Restoring the old locale after each call was rejected: the locale is process-wide, so other
+  threads would see it flip back and forth.
 
 ## Consequences
 
-- The global locale is process-wide. Setting it could affect other code in the process,
-  such as ClojureNative's own `std::locale` users or a host application. Setting and
-  restoring it around each call would race with other threads. The compiler-session task
-  must settle this.
-- Keep a regression test with constants of 1000 or more, run under `en_US.UTF-8`.
-- Worth reporting upstream: Faust could imbue its streams with the classic locale, and
-  ClojureNative could keep the C++ numeric facet classic.
+- C++ streams elsewhere in the process stop grouping digits. A host application that relies on
+  that would notice.
+- If other code sets a grouping locale while a session is running, that compile can still break.
+- `native-test` covers this under `en_US.UTF-8`, and fails if the fix is removed.
+- Worth reporting upstream (cljn-faust-458.4).

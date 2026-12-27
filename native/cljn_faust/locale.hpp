@@ -5,11 +5,16 @@
 
 #include <locale>
 
-namespace cljn_faust
+namespace cfaust
 {
-  // Call before any libfaust call. Changes the locale of the whole process.
-  inline void use_classic_locale()
+  // Replaces only the numeric facets of the global C++ locale; UTF-8 handling
+  // stays. The result is an unnamed locale, so std::locale::global leaves the
+  // C locale alone. Cheap when already done.
+  inline void use_classic_numbers()
   {
-    std::locale::global(std::locale::classic());
+    std::locale const now;
+    auto const &np = std::use_facet<std::numpunct<char>>(now);
+    if(np.grouping().empty() && np.decimal_point() == '.') return;
+    std::locale::global(std::locale(now, std::locale::classic(), std::locale::numeric));
   }
 }

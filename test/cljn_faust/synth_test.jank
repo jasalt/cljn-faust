@@ -1,0 +1,94 @@
+(ns cljn-faust.synth-test
+  (:require [cljn-faust.cache :as cache]
+            [cljn-faust.engine :as e]
+            [cljn-faust.session :as s]
+            [cljn-faust.synth :refer [defsynth play! ctl! stop! params playing]]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def failures (atom 0))
+
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception x (str (cpp/.what x)))
+       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
+
+(defn close? [a b] (< (abs (- a b)) 1.0e-4))
+(defn max-step [xs] (reduce max 0.0 (map (fn [a b] (abs (- a b))) xs (rest xs))))
+(defn left [n] (first (e/capture n)))
+(defn level [] (last (left 1200)))
+
+(defsynth steady [amp [0.25 0 1]] amp)
+(defsynth wide [freq 440 pan [0.5 0 1]]
+  [[:* pan 0.5] [:* [:- 1.0 pan] [:/ freq 1000.0]]])
+(defsynth saw [freq 110 cutoff [1200 50 8000] amp [0.3 0 1]]
+  [:* amp [:faust "fi.lowpass(2)" cutoff [:faust "os.sawtooth" freq]]])
+
+(defn -main [& _]
+  (e/set-gain! 1.0)
+  (e/set-fade! 5)
+  (check "play! returns the synth" (= steady (play! steady)))
+  (check "it is heard" (close? 0.25 (level)))
+  (ctl! steady :amp 0.5)
+  (check "ctl!" (close? 0.5 (level)))
+
+  ;; Redefining while playing
+  (let [n (s/compiles)]
+    (defsynth steady [amp [0.25 0 1]] amp)
+    (check "an unchanged definition does nothing" (and (= n (s/compiles)) (close? 0.5 (level)))))
+  (defsynth steady [amp [0.25 0 1]] [:* amp -1.0])
+  (let [xs (left 1200)]
+    (check "a changed one swaps smoothly and keeps ctl! values" (and (close? -0.5 (last xs)) (< (max-step xs) 0.006))))
+  (check "a bad one throws"
+         (and (error-of #(defsynth steady [amp 1] [:nope amp]))
+              (error-of #(defsynth steady [amp 1] [:faust "no.such" amp]))))
+  (check "and the old sound goes on" (close? -0.5 (level)))
+
+  ;; Several at once
+  (play! wide :pan 1)
+  (check "synths are mixed" (close? 0.0 (level)))
+  (check "each has its own parameters" (= [["amp"] ["freq" "pan"]] [(mapv :path (params steady)) (vec (sort (map :path (params wide))))]))
+  (stop! steady)
+  (check "stop! stops only that one" (close? 0.5 (level)))
+  (check "ctl! on a stopped synth is an error" (re-find #"not playing" (or (error-of #(ctl! steady :amp 1)) "")))
+  (check "stopping twice is harmless" (nil? (stop! steady)))
+  (play! steady)
+  (check "playing again starts from the defaults" (close? 0.25 (level)))
+  (stop!)
+  (check "stop! alone stops everything" (and (zero? (level)) (empty? @playing)))
+
+  (let [many (mapv (fn [i] {:name (str "n" i) :graph (:graph steady)}) (range (inc e/slot-count)))]
+    (doseq [x (butlast many)] (play! x))
+    (check "too many synths is an error" (re-find #"slots" (or (error-of #(play! (last many))) "")))
+    (stop!))
+
+  ;; Redefining in real time
+  (e/set-gain! 0.5)
+  (e/reset-stats!)
+  (e/start-audio! :null 48000 256)
+  (play! saw)
+  (dotimes [k 10]
+    (let [q (+ 1 (mod k 3))]
+      (defsynth saw [freq 110 cutoff [1200 50 8000] amp [0.3 0 1]]
+        [:* amp [:faust (str "fi.lowpass(" q ")") cutoff [:faust "os.sawtooth" freq]]]))
+    (ctl! saw :freq (+ 110 k))
+    (cpp/cfaust_test.sleep_ms 100))
+  (stop!)
+  (cpp/cfaust_test.sleep_ms 50)
+  (e/stop-audio!)
+  (let [st (e/stats)]
+    (println "null driver:" st)
+    (check "10 redefinitions while playing: no xruns, no bad samples"
+           (and (zero? (:xruns st)) (zero? (:bad-samples st)) (zero? (:audio-thread-frees st)) (>= (:swaps st) 10))))
+  (e/capture 1200)
+  (e/collect!)
+  (cache/clear!)
+  (check "no compiled code leaked" (zero? (s/live-code)))
+
+  (if (zero? @failures)
+    (println "synth-test passed")
+    (println "synth-test FAILED:" @failures)))

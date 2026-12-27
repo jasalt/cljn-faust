@@ -1,0 +1,40 @@
+# cljn-faust
+
+Live-programmable synthesis in [ClojureNative](https://github.com/clojurenative/clojurenative) with
+[Faust](https://faust.grame.fr). Sounds are Clojure data, compiled to machine code in process and
+swapped into running audio.
+
+Early work. Tested on x86_64 Linux in a VM without a sound card; real audio output is untested.
+
+## Try it
+
+Needs Nix, and a ClojureNative checkout with submodules in `../clojurenative`.
+
+```sh
+nix develop -c ./dev
+```
+
+```clojure
+(require '[cljn-faust.synth :refer [defsynth play! ctl! stop! start-audio! stop-audio!]])
+
+(start-audio!)          ; or (start-audio! :null) without a sound card
+
+(defsynth bass [freq 55 cutoff [800 50 8000] amp [0.3 0 1]]
+  [:* amp [:faust "fi.lowpass(2)" cutoff [:faust "os.sawtooth" freq]]])
+
+(play! bass)
+(ctl! bass :cutoff 2000)
+(stop! bass)
+```
+
+Evaluate a changed `defsynth` while it plays to hear the new version. If the new one has a mistake,
+you get an error and the old sound goes on.
+
+`src/cljn_faust/graph.jank` lists the expressions you can use. `[:faust "..." args]` reaches the
+whole [Faust standard library](https://faustlibraries.grame.fr).
+
+## Working on it
+
+- `nix develop -c ./run-tests` runs all tests.
+- [plan.md](plan.md): design and phases. [docs/adr](docs/adr/README.md): decisions and measurements.
+- [docs/gotchas.md](docs/gotchas.md): traps worth knowing before editing native code.

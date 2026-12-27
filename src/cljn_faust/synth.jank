@@ -1,0 +1,100 @@
+(ns cljn-faust.synth
+  "Named synths that can be redefined while they play.
+
+    (defsynth bass [freq 55 cutoff [800 50 8000] amp 0.3]
+      [:* amp [:faust \"fi.lowpass(2)\" cutoff [:faust \"os.sawtooth\" freq]]])
+
+    (start-audio!)
+    (play! bass)
+    (ctl! bass :cutoff 2000)
+    (stop! bass)
+
+  Evaluating a changed defsynth swaps the playing sound."
+  (:require [cljn-faust.cache :as cache]
+            [cljn-faust.engine :as engine]
+            [cljn-faust.graph :as graph]
+            [cljn-faust.session :as session]))
+
+(def playing "Synth name -> {:slot n, :key graph-key}." (atom {}))
+
+(defn param-expr
+  "Slider for a parameter: a start value, or [start lowest highest step?]."
+  [label spec]
+  (if (vector? spec)
+    (let [[init lo hi step] spec]
+      [:slider label init lo hi (or step 0.001)])
+    [:slider label spec -1000000 1000000 0.001]))
+
+(defn outputs
+  "A body gives one expression, or a vector of them, one per output."
+  [body]
+  (if (and (vector? body) (not (keyword? (first body)))) body [body]))
+
+(defn load!
+  "Compiles a graph and plays it in a slot."
+  [slot graph]
+  (let [processor (cache/compile-graph graph)]
+    (engine/play! slot processor)
+    (session/free! processor)))
+
+(defn define!
+  "Makes a synth. If one of this name is playing and the graph has changed,
+  swaps it; if the new graph is bad, throws and the old sound goes on."
+  [name body]
+  (let [g (graph/check {:inputs [] :outputs (outputs body)})
+        synth {:name name :graph g}
+        entry (get @playing name)]
+    (when (and entry (not= (:key entry) (graph/graph-key g)))
+      (load! (:slot entry) g)
+      (swap! playing assoc-in [name :key] (graph/graph-key g)))
+    synth))
+
+(defmacro defsynth
+  "(defsynth name [param spec ...] body). A spec is a start value or
+  [start lowest highest step?]. In the body, each param is a live control."
+  [name params & body]
+  (when (or (not (vector? params)) (odd? (count params)) (not (every? symbol? (take-nth 2 params))))
+    (throw (ex-info "defsynth needs a vector of parameter names and start values" {:params params})))
+  (let [bindings (vec (mapcat (fn [[p spec]] [p `(param-expr ~(str p) ~spec)]) (partition 2 params)))]
+    `(def ~name
+       (define! ~(str *ns* "/" name) (let ~bindings ~@body)))))
+
+(defn free-slot [entries]
+  (let [used (set (map :slot (vals entries)))]
+    (or (first (remove used (range engine/slot-count)))
+        (throw (ex-info (str "all " engine/slot-count " slots are playing; stop! one first") {})))))
+
+(defn slot-of [synth]
+  (or (:slot (get @playing (:name synth)))
+      (throw (ex-info (str (:name synth) " is not playing") {:synth (:name synth)}))))
+
+(defn ctl!
+  "Sets live parameters: (ctl! bass :freq 55 :amp 0.2). See engine/ctl!."
+  [synth & kvs]
+  (apply engine/ctl! (slot-of synth) kvs))
+
+(defn params [synth] (engine/params (slot-of synth)))
+
+(defn play!
+  "Starts a synth, or restarts it if it is playing, and returns it. Takes
+  parameters like ctl!."
+  [synth & kvs]
+  (let [n (:name synth)
+        entry {:slot (or (:slot (get @playing n)) (free-slot @playing))
+               :key (graph/graph-key (:graph synth))}]
+    (load! (:slot entry) (:graph synth))
+    (swap! playing assoc n entry)
+    (when (seq kvs) (apply ctl! synth kvs))
+    synth))
+
+(defn stop!
+  "Fades a synth out. With no argument, stops all. Harmless if not playing."
+  ([] (doseq [n (keys @playing)] (stop! {:name n})))
+  ([synth]
+   (when-let [entry (get @playing (:name synth))]
+     (engine/silence! (:slot entry))
+     (swap! playing dissoc (:name synth))
+     nil)))
+
+(def start-audio! engine/start-audio!)
+(def stop-audio! engine/stop-audio!)

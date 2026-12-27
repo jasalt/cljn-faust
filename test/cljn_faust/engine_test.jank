@@ -1,19 +1,9 @@
 (ns cljn-faust.engine-test
   "Pass a number of seconds to run the hot-swap part for longer."
-  (:require [cljn-faust.engine :as e]
+  (:require [cljn-faust.check :refer [check error-of finish!]]
+            [cljn-faust.engine :as e]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]))
-
-(def failures (atom 0))
-
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
-
-(defn error-of [f]
-  (try (f) nil
-       (catch cpp/std.exception x (str (cpp/.what x)))
-       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
 
 (defn close? [a b] (< (abs (- a b)) 1.0e-4))
 
@@ -129,6 +119,4 @@
       (check "nothing freed on the audio thread" (zero? (:audio-thread-frees st)))
       (check "no code leaked" (zero? (s/live-code)))))
 
-  (if (zero? @failures)
-    (println "engine-test passed")
-    (println "engine-test FAILED:" @failures)))
+  (finish! "engine-test"))

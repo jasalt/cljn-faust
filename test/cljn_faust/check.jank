@@ -1,0 +1,22 @@
+(ns cljn-faust.check
+  "Checks for the test programs. run-tests looks for the line `finish!` prints.")
+
+(def failures (atom 0))
+
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+
+(defn error-of
+  "The message f throws, or nil."
+  [f]
+  (try (f) nil
+       (catch cpp/std.exception e (str (cpp/.what e)))
+       (catch cpp/jank.runtime.object_ref e (str (ex-message e)))))
+
+(defn finish!
+  "Prints the result of the test program called n."
+  [n]
+  (if (zero? @failures)
+    (println n "passed")
+    (println n "FAILED:" @failures)))

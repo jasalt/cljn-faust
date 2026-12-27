@@ -1,14 +1,9 @@
 (ns cljn-faust.cache-test
-  (:require [cljn-faust.timer :as timer]
+  (:require [cljn-faust.check :refer [check finish!]]
+            [cljn-faust.timer :as timer]
             [cljn-faust.cache :as c]
             [cljn-faust.engine :as e]
             [cljn-faust.session :as s]))
-
-(def failures (atom 0))
-
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
 
 (defn close? [a b] (< (abs (- a b)) 1.0e-4))
 
@@ -84,6 +79,4 @@
         (s/free! p))))
   (c/clear!)
 
-  (if (zero? @failures)
-    (println "cache-test passed")
-    (println "cache-test FAILED:" @failures)))
+  (finish! "cache-test"))

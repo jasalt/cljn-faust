@@ -1,18 +1,6 @@
 (ns cljn-faust.session-test
-  (:require [cljn-faust.session :as s]))
-
-(def failures (atom 0))
-
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
-
-(defn error-of
-  "The message f throws, or nil."
-  [f]
-  (try (f) nil
-       (catch cpp/std.exception e (str (cpp/.what e)))
-       (catch cpp/jank.runtime.object_ref e (str (ex-message e)))))
+  (:require [cljn-faust.check :refer [check error-of finish!]]
+            [cljn-faust.session :as s]))
 
 (defn close? [a b] (< (abs (- a b)) 1.0e-5))
 
@@ -102,6 +90,4 @@
     (check "8 threads compiling at once, with failures mixed in" (every? deref jobs)))
   (check "no compiled code leaked" (zero? (s/live-code)))
 
-  (if (zero? @failures)
-    (println "session-test passed")
-    (println "session-test FAILED:" @failures)))
+  (finish! "session-test"))

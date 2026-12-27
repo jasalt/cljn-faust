@@ -1,12 +1,7 @@
 (ns cljn-faust.native-test
   "libfaust inside the ClojureNative process: LLVM coexistence and locale."
+  (:require [cljn-faust.check :refer [check failures finish!]])
   (:include "cljn_faust/locale.hpp" "cljn_faust/native_test.hpp"))
-
-(def failures (atom 0))
-
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
 
 (defn eval-ok? [n]
   (= (* n 2) ((eval '(fn [x] (* x 2))) n)))
@@ -25,6 +20,5 @@
               "import(\"stdfaust.lib\"); process = os.sawtooth(110) : fi.resonlp(1200,3,0.3) <: dm.zita_light;"))
       (check "eval between compiles" (eval-ok? i)))
     (check "ill-typed graph reports an error" (cpp/cljn_faust_test.bad_graph_reports)))
-  (if (zero? @failures)
-    (println "native-test passed")
-    (println "native-test FAILED:" @failures)))
+
+  (finish! "native-test"))

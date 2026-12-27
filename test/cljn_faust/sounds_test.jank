@@ -1,15 +1,12 @@
 (ns cljn-faust.sounds-test
-  (:require [cljn-faust.engine :as e]
+  (:require [cljn-faust.check :refer [check finish!]]
+            [cljn-faust.engine :as e]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
             [cljn-faust.sounds :as x]
             [example-synths :as ex])
   (:include "cmath"))
 
-(def failures (atom 0))
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
 (defn close? ([a b] (close? a b 1.0e-3)) ([a b tol] (< (abs (- a b)) tol)))
 
 (defn channels
@@ -83,6 +80,4 @@
         (check (str (:name synth) " sounds and doesn't clip") (< 0.05 m 1.0)))))
   (check "no compiled code leaked" (zero? (s/live-code)))
 
-  (if (zero? @failures)
-    (println "sounds-test passed")
-    (println "sounds-test FAILED:" @failures)))
+  (finish! "sounds-test"))

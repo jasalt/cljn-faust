@@ -1,15 +1,9 @@
 (ns cljn-faust.record-test
-  (:require [cljn-faust.test-io :as io]
+  (:require [cljn-faust.check :refer [check error-of finish!]]
+            [cljn-faust.test-io :as io]
             [cljn-faust.engine :as e]
             [cljn-faust.synth :as y :refer [defsynth play! stop! record! stop-recording!]])
   (:include "cljn_faust/record_check.hpp" "cljn_faust/export_check.hpp"))
-
-(def failures (atom 0))
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
-(defn error-of [f]
-  (try (f) nil (catch cpp/std.exception x (str (cpp/.what x)))))
 
 (def file "target/record-test/out.wav")
 (defsynth counter [] [:/ [:faust "ba.time"] 16777216.0])
@@ -39,7 +33,7 @@
   (check "the sample rate stays" (re-find #"while recording" (or (error-of #(e/start-audio! :null 44100 256)) "")))
   (e/capture 100)
   (check "a new recording has nothing of the last" (= 100 (:frames (stop-recording!))))
-  (check "stopping twice is an error" (error-of stop-recording!))
+  (check "stopping twice is an error" (re-find #"not recording" (or (error-of stop-recording!) "")))
   (check "a path that can't be written is an error" (re-find #"can't write" (or (error-of #(record! "target/none/x.wav")) "")))
 
   ;; Real time, while the synth keeps the engine busy
@@ -74,6 +68,4 @@
   (stop!)
   (io/remove! file)
 
-  (if (zero? @failures)
-    (println "record-test passed")
-    (println "record-test FAILED:" @failures)))
+  (finish! "record-test"))

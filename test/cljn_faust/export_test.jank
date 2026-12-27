@@ -1,5 +1,6 @@
 (ns cljn-faust.export-test
-  (:require [cljn-faust.test-io :as io :refer [sh]]
+  (:require [cljn-faust.check :refer [check error-of finish!]]
+            [cljn-faust.test-io :as io :refer [sh]]
             [cljn-faust.export :refer [write-program!]]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
@@ -7,14 +8,6 @@
             [example-synths :as ex])
   (:include "cljn_faust/export.hpp" "cljn_faust/export_check.hpp"))
 
-(def failures (atom 0))
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
-(defn error-of [f]
-  (try (f) nil
-       (catch cpp/std.exception e (str (cpp/.what e)))
-       (catch cpp/jank.runtime.object_ref e (str (ex-message e)))))
 (def dir "target/export-test/")
 (defn build! [synth n]
   (write-program! synth (str dir n ".cpp"))
@@ -64,6 +57,4 @@
          (re-find #"sequential composition" (or (error-of #(s/with-session (cpp/cfaust.box_source (s/seq-box (s/wire) (s/par-box (s/wire) (s/wire)))))) "")))
   (check "an unwritable path is an error" (re-find #"can't write" (or (error-of #(write-program! ex/bass "/nonexistent/x.cpp")) "")))
 
-  (if (zero? @failures)
-    (println "export-test passed")
-    (println "export-test FAILED:" @failures)))
+  (finish! "export-test"))

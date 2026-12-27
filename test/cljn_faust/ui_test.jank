@@ -1,5 +1,6 @@
 (ns cljn-faust.ui-test
-  (:require [cljn-faust.timer :as timer]
+  (:require [cljn-faust.check :refer [check error-of finish!]]
+            [cljn-faust.timer :as timer]
             [clojure.string :as str]
             [cljn-faust.engine :as e]
             [cljn-faust.sounds :as x]
@@ -11,14 +12,6 @@
             [example-synths :as ex])
   (:include "clocale"))
 
-(def failures (atom 0))
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
-(defn error-of [f]
-  (try (f) nil
-       (catch cpp/std.exception x (str (cpp/.what x)))
-       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
 (defn close? [a b tol] (< (abs (- a b)) tol))
 (defn eventually
   "Waits up to 3 s for f to be true."
@@ -110,6 +103,4 @@
   (ui/close!)
   (e/stop-audio!)
 
-  (if (zero? @failures)
-    (println "ui-test passed")
-    (println "ui-test FAILED:" @failures)))
+  (finish! "ui-test"))

@@ -31,6 +31,7 @@ case $mode in
         src/cljn_faust/export.jank|native/cljn_faust/export.hpp|native/cljn_faust/export/*) tests+=(export-test clap-test) ;;
         src/cljn_faust/engine.jank|native/cljn_faust/engine.hpp) tests+=(engine-test swap-test params-test loop-test poly-test route-test record-test warm-up-test) ;;
         native/cljn_faust/recorder.hpp) tests+=(record-test) ;;
+        test/cljn_faust/check.jank) echo "All tests use $path; running full suite"; mode=full; break ;;
         test/cljn_faust/*_test.jank)
           if [[ ! -f $path ]]; then mode=full; break; fi
           name=$(basename "$path" .jank); tests+=("${name//_/-}") ;;

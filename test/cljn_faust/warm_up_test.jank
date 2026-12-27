@@ -1,14 +1,9 @@
 (ns cljn-faust.warm-up-test
-  (:require [cljn-faust.engine :as e]
+  (:require [cljn-faust.check :refer [check error-of finish!]]
+            [cljn-faust.engine :as e]
             [cljn-faust.sounds :as x]
             [cljn-faust.synth :as y :refer [play! play-poly! note-on! stop!]]))
 
-(def failures (atom 0))
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
-(defn error-of [f]
-  (try (f) nil (catch cpp/std.exception x (str (cpp/.what x)))))
 (defn left [n] (first (e/capture n)))
 
 (defn level [xs] (cpp/std.sqrt (/ (reduce + (map (fn [v] (* v v)) xs)) (count xs))))
@@ -84,6 +79,4 @@
       (println "    null driver:" (pr-str st))
       (check "20 warmed-up swaps while playing: no xruns" (and (zero? (:xruns st)) (zero? (:bad-samples st)) (zero? (:audio-thread-frees st))))))
 
-  (if (zero? @failures)
-    (println "warm-up-test passed")
-    (println "warm-up-test FAILED:" @failures)))
+  (finish! "warm-up-test"))

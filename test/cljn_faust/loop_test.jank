@@ -1,16 +1,9 @@
 (ns cljn-faust.loop-test
-  (:require [cljn-faust.timer :as timer]
+  (:require [cljn-faust.check :refer [check error-of finish!]]
+            [cljn-faust.timer :as timer]
             [cljn-faust.engine :as e]
             [cljn-faust.synth :as y :refer [defsynth play! play-poly! loop! steps set-tempo! notes-off! stop!]]))
 
-(def failures (atom 0))
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
-(defn error-of [f]
-  (try (f) nil
-       (catch cpp/std.exception x (str (cpp/.what x)))
-       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
 (defn left ([n] (left n 256)) ([n block] (first (e/capture n block))))
 
 ;; The output is the sum of the sounding pitches / 1000
@@ -154,6 +147,4 @@
   (stop!)
   (e/stop-audio!)
 
-  (if (zero? @failures)
-    (println "loop-test passed")
-    (println "loop-test FAILED:" @failures)))
+  (finish! "loop-test"))

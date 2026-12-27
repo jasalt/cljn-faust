@@ -1,17 +1,14 @@
 (ns cljn-faust.graph-test
-  (:require [cljn-faust.timer :as timer]
+  (:require [cljn-faust.check :refer [check finish!]]
+            [cljn-faust.timer :as timer]
             [cljn-faust.graph :as g]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s])
   (:include "cljn_faust/compiler.hpp"))
 
-(def failures (atom 0))
-
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
-
-(defn error-of [f]
+(defn error-data-of
+  "The data f throws with its :message, or nil."
+  [f]
   (try (f) nil
        (catch cpp/std.exception e {:message (str (cpp/.what e))})
        (catch cpp/jank.runtime.object_ref e (assoc (ex-data e) :message (str (ex-message e))))))
@@ -62,7 +59,7 @@
            [":out of something else" (mono [:out 0 [:+ :x :x]]) [:outputs 0 2]]
            ["duplicate input" {:inputs [:x :x] :outputs [:x]} [:inputs]]
            ["no outputs" {:inputs [:x] :outputs []} [:outputs]]]]
-    (let [e (error-of #(g/check graph))]
+    (let [e (error-data-of #(g/check graph))]
       (check (str "rejects " label) (and (= :graph-error (:type e)) (= path (:path e))))))
   (check "equal graphs have equal keys, different ones don't"
          (and (= (g/graph-key (mono [:+ :x 1])) (g/graph-key (mono (vec (list :+ :x 1)))))
@@ -110,15 +107,15 @@
                 (> (peak :llvm 1.0) 0.5)
                 (close? (peak :llvm 1.0) (peak :interpreter 1.0)))))
   (check "library arity error names the expression"
-         (re-find #"fi.lowpass" (str (:message (error-of #(l/compile-graph (mono [:faust "fi.lowpass(2)" :x])))))))
+         (re-find #"fi.lowpass" (str (:message (error-data-of #(l/compile-graph (mono [:faust "fi.lowpass(2)" :x])))))))
 
   ;; Several outputs
   (check ":out picks an output"
          (every? true? (map close? [0.6 0.3]
                             (let [f [:faust "_,*(2)" :x :x]] (mapv last (out {:inputs [:x] :outputs [[:out 1 f] [:out 0 f]]} :llvm 2 0.3))))))
   (check ":out errors"
-         (and (re-find #"2 outputs; pick" (str (:message (error-of #(l/compile-graph (mono [:faust "_,_" :x :x]))))))
-              (re-find #"no output 2" (str (:message (error-of #(l/compile-graph (mono [:out 2 [:faust "_,_" :x :x]]))))))))
+         (and (re-find #"2 outputs; pick" (str (:message (error-data-of #(l/compile-graph (mono [:faust "_,_" :x :x]))))))
+              (re-find #"no output 2" (str (:message (error-data-of #(l/compile-graph (mono [:out 2 [:faust "_,_" :x :x]]))))))))
   (let [saw [:* 0.2 [:faust "os.sawtooth" 110]]
         reverb [:faust "dm.zita_light" saw [:* 0.5 saw]]
         time-ms (fn [outs]
@@ -144,6 +141,4 @@
       (s/free! p)))
   (check "no compiled code leaked" (zero? (s/live-code)))
 
-  (if (zero? @failures)
-    (println "graph-test passed")
-    (println "graph-test FAILED:" @failures)))
+  (finish! "graph-test"))

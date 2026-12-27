@@ -1,13 +1,10 @@
 (ns cljn-faust.swap-test
   "A new version of a steady sound has to line up with the old one, or they
   cancel during the crossfade, which is heard as a knock."
-  (:require [cljn-faust.engine :as e]
+  (:require [cljn-faust.check :refer [check finish!]]
+            [cljn-faust.engine :as e]
             [cljn-faust.synth :as y :refer [play! stop!]]))
 
-(def failures (atom 0))
-(defn check [label ok]
-  (println (if ok "ok  " "FAIL") label)
-  (when-not ok (swap! failures inc)))
 (defn left [n] (first (e/capture n)))
 (defn level [xs] (cpp/std.sqrt (/ (reduce + (map (fn [v] (* v v)) xs)) (count xs))))
 (defn db [a b] (* 20.0 (cpp/std.log10 (/ a b))))
@@ -63,6 +60,4 @@
     (stop!)
     (left 9600))
 
-  (if (zero? @failures)
-    (println "swap-test passed")
-    (println "swap-test FAILED:" @failures)))
+  (finish! "swap-test"))

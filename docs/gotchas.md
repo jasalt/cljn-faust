@@ -39,6 +39,21 @@ related JIT problem.
 
 Pass `JANK_FLAGS=-O1 ./dev <ns>` before measuring code compiled through `cpp/raw`.
 
+`./dev` keeps `-O0` for live work, because `-O2` makes evaluation slower. Use `JANK_FLAGS=-O2 ./dev`
+for blocks of 64 frames or many sounds. Medians in the VM, null driver, 64 frames, 5 runs each
+([data](benchmarks/2026-12-27-live-flags.edn), `spikes/live-flags`):
+
+| | `-O0` | `-O1` | `-O2` |
+|---|---|---|---|
+| Start and stop, warm cache | 3.3 s | 4.7 s | 5.1 s |
+| Define and call a small new function | 85 ms | 193 ms | 224 ms |
+| Changed `defsynth` until its fade begins | 75 ms | 88 ms | 88 ms |
+| Peak memory after 31 of each | 637 MB | 762 MB | 765 MB |
+| Longest audio block (the budget is 1.33 ms) | 0.43 ms | 0.11 ms | 0.11 ms |
+
+None of these 15 runs missed a deadline. With an empty compiler cache, starting took 7.6, 9.0 and
+9.2 s (3 runs each, 256 frames). Each level has its own cache of about 70 MB. The last `-O` flag wins.
+
 ## Faust breaks under a digit-grouping locale
 
 See [the locale ADR](adr/2026-12-27-classic-locale-for-libfaust.md).

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Startup, eval and memory cost of -O0, -O1 and -O2 in the JIT. One EDN map per line.
+# In the dev shell: [FRAMES=256] spikes/live-flags [warm runs] [cold runs]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+warm=${1:-5} cold=${2:-2}
+levels=(-O0 -O1 -O2)
+mkdir -p target
+run() { # level mode cache-dir
+  local start=$EPOCHREALTIME out
+  out=$(XDG_CACHE_HOME=$3 JANK_FLAGS=$1 ./dev live-flags "$2" "${FRAMES:-256}" 2>&1) && grep -qx 'live-flags done' <<<"$out" ||
+    { echo "$out" >&2; exit 1; }
+  local ms=$(( ${EPOCHREALTIME/[.,]/} - ${start/[.,]/} ))
+  printf '{:level "%s" :mode :%s :wall-ms %d.%03d :result %s}\n' "$1" "$4" $((ms/1000)) $((ms%1000)) \
+    "$(grep '^{' <<<"$out" || echo nil)"
+}
+for ((i=0; i<cold; i++)); do for ((j=0; j<3; j++)); do
+  c=$(mktemp -d "$PWD/target/live-flags-cold.XXXXXX")
+  run "${levels[(i+j)%3]}" start "$c" cold
+  rm -rf "$c"
+done; done
+c=$(mktemp -d "$PWD/target/live-flags-warm.XXXXXX")
+trap 'rm -rf "$c"' EXIT
+for l in "${levels[@]}"; do run "$l" start "$c" prime >/dev/null; done
+for ((i=0; i<warm; i++)); do for ((j=0; j<3; j++)); do
+  l=${levels[(i+j)%3]}
+  run "$l" start "$c" start
+  run "$l" edit "$c" edit
+done; done

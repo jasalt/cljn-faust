@@ -1,0 +1,59 @@
+(ns live-flags
+  "What an optimisation level costs in a live session. Run with spikes/live-flags."
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.synth :as synth]
+            [cljn-faust.timer :as timer])
+  (:include "fstream" "string"))
+
+(defn peak-mb
+  "Peak resident memory of this process, MiB, from /proc/self/status."
+  []
+  (let [file (cpp/std.ifstream. "/proc/self/status")
+        line (cpp/std.string.)]
+    (loop [n 0]
+      (cpp/std.getline file line)
+      (if-let [[_ kb] (re-find #"^VmHWM:\s+(\d+)" (str line))]
+        (/ (parse-long kb) 1024.0)
+        (when (< n 100) (recur (inc n)))))))
+
+(defn summary [times]
+  (let [later (sort (rest times))]
+    {:first (first times) :median (nth later (quot (count later) 2)) :worst (last later)}))
+
+(defn fn-form
+  "Defines a typical small function and calls it; k makes each one distinct.
+  Without the call, eval returns in 0.2 ms: native code is made on first use."
+  [k]
+  (list 'do (list 'defn (symbol (str "probe-" k)) '[xs]
+        (list 'let ['total (list 'reduce '+ 0 (list 'map (list 'fn '[x] (list '* 'x k)) 'xs))]
+              (list 'if (list '> 'total k) {:total 'total :k k} [k 'total])))
+        (list (symbol (str "probe-" k)) [1 2 3])))
+
+(defn synth-form [k]
+  (list 'cljn-faust.synth/defsynth 'live-probe '[freq 110 cutoff [800 50 8000]]
+        [:* 0.1 [:faust "fi.lowpass(2)" 'cutoff [:faust "os.sawtooth" [:+ 'freq (* 0.01 k)]]]]))
+
+(defn wait-for-swap [n]
+  (when (< (:swaps (e/stats)) n)
+    (cpp/jank.runtime.sleep 1)
+    (recur n)))
+
+(defn -main [& args]
+  (e/start-audio! :null 48000 (parse-long (or (second args) "256")))
+  (when (= "edit" (first args))
+    (let [start-peak (peak-mb)
+          fns (mapv (fn [k] (timer/measure-ms (eval (fn-form k)))) (range 1 32))
+          s (eval (list 'do (synth-form 0) 'live-probe))]
+      (synth/play! s)
+      (wait-for-swap 1)
+      (let [edits (mapv (fn [k]
+                          (cpp/jank.runtime.sleep 60)
+                          (let [n (:swaps (e/stats))]
+                            (timer/measure-ms (eval (synth-form k)) (wait-for-swap (inc n)))))
+                        (range 1 32))]
+        (prn {:defn-and-call-ms (summary fns) :defsynth-ms (summary edits)
+              :peak-mb-start start-peak :peak-mb-end (peak-mb)
+              :stats (e/stats)})
+        (synth/stop!))))
+  (e/stop-audio!)
+  (println "live-flags done"))

@@ -42,5 +42,6 @@ Faust, and don't move compilation to another process, unless new evidence calls 
   derivation is an optimisation, not a prerequisite.
 - The 8 exported weak symbols are a small remaining interposition risk. Recheck them on
   every Faust or ClojureNative upgrade; the coexistence spike should become a test.
-- Not tested: AOT binaries, aarch64, macOS, real audio hardware, and sessions longer than
+- AOT binaries work too: see [aot-runtimes](2026-12-27-aot-runtimes.md).
+- Not tested: aarch64, macOS, real audio hardware, and sessions longer than
   about a minute.

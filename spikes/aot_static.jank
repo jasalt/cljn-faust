@@ -1,0 +1,19 @@
+(ns aot-static
+  "libfaust compiling at runtime in a static-runtime AOT binary: no eval here.")
+
+(cpp/raw "#include <cljn_faust/locale.hpp>
+#include <cljn_faust/native_test.hpp>")
+
+(defn -main [& _]
+  (cpp/cljn_faust.use_classic_locale)
+  (println "large constants plain" (cpp/cljn_faust_test.large_constants_plain))
+  (println "bad graph reports" (cpp/cljn_faust_test.bad_graph_reports))
+  (println "backends agree"
+           (cpp/cljn_faust_test.backends_agree
+            "import(\"stdfaust.lib\"); process = os.sawtooth(110) : fi.resonlp(1200,3,0.3) <: dm.zita_light;"))
+  ;; Direct Box interop, resolved ahead of time.
+  (cpp/createLibContext)
+  (let [b (cpp/boxMul (cpp/boxWire) (cpp/boxReal (cpp/cast cpp/double 0.25)))]
+    (println "box valid" (cpp/!= b cpp/nullptr)))
+  (cpp/destroyLibContext)
+  (println "DONE"))

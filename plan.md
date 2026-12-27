@@ -18,13 +18,14 @@ The basic idea works. Spikes in `spikes/` ran inside a ClojureNative JIT process
 | Can the Faust standard library be used? | Yes, through `DSPToBoxes` |
 | Do the LLVM, interpreter and C++ backends agree? | Yes, within 2.7e-7 over one second |
 | Can both compile at the same time? | Yes: 849 Faust compiles during evals and forced GCs, no failures |
+| Does it work in AOT binaries? | Yes, with the dynamic and static runtimes; static has no `eval` |
 | Can compiled code be freed? | Yes for LLVM factories; RSS levels off |
 | Do invalid graphs fail cleanly? | Yes for one arity error; more cases needed |
 
 One trap: ClojureNative's global C++ locale corrupts Faust's numbers and causes crashes. See the
 [locale ADR](docs/adr/2026-12-27-classic-locale-for-libfaust.md).
 
-Not tested yet: the Signal API, real audio output, hot swap, AOT binaries, polyphony and any
+Not tested yet: the Signal API, real audio output, hot swap, polyphony and any
 platform except x86_64 Linux.
 
 ## 2. Architecture
@@ -73,7 +74,7 @@ better.
 |---|---|
 | B1. LLVM factory | **Live default**: fastest rendering, code can be freed |
 | B2. Interpreter | Test oracle; possible instant preview. About 17 times slower to render |
-| B3. C++ source through `cpp/raw` | Works. Fallback and basis for export; find out why it renders 2.7 times slower |
+| B3. C++ source through `cpp/raw` | Works. Fallback and basis for export. The JIT's default `-O0` made it slow; with `-O1` it renders within about 25% of B1 |
 | B4. Custom Faust on LLVM 23 | Not needed now. Reconsider for package size or if coexistence breaks |
 | B5. Separate compiler process | Not needed now. Reconsider if compiler crashes or stalls become a problem |
 

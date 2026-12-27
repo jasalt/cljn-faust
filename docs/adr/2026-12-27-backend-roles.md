@@ -1,7 +1,7 @@
 # ADR: LLVM factory as the live backend
 
 - Date: 2026-12-27
-- Status: Accepted for the first vertical slice; revisit after the optimisation spike
+- Status: Accepted
 - Beads: cljn-faust-lnu
 
 ## Evidence
@@ -29,8 +29,21 @@ blocks, in the Lima VM. These are single runs, so treat them as rough.
 - **Interpreter**: test oracle, and a candidate for instant preview while LLVM compiles.
 - **C++ source**: the export and AOT path, and the fallback if LLVM coexistence breaks.
 
-## Open
+## Update: why `cpp/raw` rendered slower
 
-Why `cpp/raw` code renders about 2.7 times slower than the LLVM factory is not known. JIT
-optimisation flags are the first thing to check. If it closes the gap, the C++ route gets
-more attractive, because it needs no second LLVM at runtime.
+ClojureNative's JIT compiles at `-O0` unless told otherwise. Same synth, one uncontended run
+of two compiles per level (`JANK_FLAGS=-O1 ./dev angles`):
+
+| JIT level | Compile, incl. parse | Render 10 s |
+|---|---|---|
+| default (`-O0`) | 207-210 ms | 82-85 ms |
+| `-O1` | 302-307 ms | 37 ms |
+| `-O2` | 349-360 ms | 39 ms |
+| LLVM factory, for reference | 179-204 ms | 30-33 ms |
+
+`-O3` and `-march=native` gave no further gain. The remaining 20% or so is unexplained. The
+flag also applies to all other JIT code in the process.
+
+The roles above stand: at equal render speed the LLVM factory still compiles faster, and its
+code can be freed. If the C++ route is ever used live, run with `-O1`. Faust's own flags such
+as `-vec` were not tested.

@@ -1,0 +1,110 @@
+(ns cljn-faust.graph-test
+  (:require [cljn-faust.graph :as g]
+            [cljn-faust.lower :as l]
+            [cljn-faust.session :as s]))
+
+(def failures (atom 0))
+
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception e {:message (str (cpp/.what e))})
+       (catch cpp/jank.runtime.object_ref e (assoc (ex-data e) :message (str (ex-message e))))))
+
+(defn close? [a b] (< (abs (- a b)) 1.0e-4))
+
+(defn out
+  "Output channels of a graph with every input held at x."
+  [graph backend frames x]
+  (let [p (l/compile-graph graph backend)]
+    (s/init! p 48000)
+    (let [res (s/render p frames x)]
+      (s/free! p)
+      res)))
+
+(defn agree? [graph]
+  (let [a (out graph :llvm 200 0.3) b (out graph :interpreter 200 0.3)]
+    (and (= (count a) (count b))
+         (every? true? (map (fn [x y] (every? true? (map close? x y))) a b)))))
+
+(defn mono [expr] {:inputs [:x] :outputs [expr]})
+
+(defn last-of [expr frames x] (last (first (out (mono expr) :llvm frames x))))
+
+(def values
+  "Expression of :x = 0.3 and its expected steady value."
+  [[[:+ :x 1.0] 1.3] [[:+ :x :x :x 1.0 :x] 2.2] [[:* :x 2.0 3.0] 1.8]
+   [[:- 1.0 :x] 0.7] [[:/ :x 2.0] 0.15] [[:mod 7 4] 3.0] [[:pow :x 2.0] 0.09]
+   [[:min :x 0.1] 0.1] [[:max :x 0.5] 0.5]
+   [[:< :x 0.5] 1.0] [[:<= :x 0.3] nil] [[:> :x 0.5] 0.0] [[:>= :x 0.5] 0.0] [[:= 2 2] 1.0]
+   [[:sin :x] 0.29552] [[:cos :x] 0.95534] [[:tan :x] 0.30934] [[:exp :x] 1.34986]
+   [[:log :x] -1.20397] [[:sqrt :x] 0.54772] [[:abs [:- 0.0 :x]] 0.3] [[:floor 2.7] 2.0]
+   [[:int 2.7] 2.0] [[:float 2] 2.0]
+   [[:select 0 0.25 :x] 0.25] [[:select 1 0.25 :x] 0.3]
+   [[:slider "level" 0.4 0 1 0.01] 0.4] [[:button "gate"] 0.0]
+   [[:faust "*(2)" :x] 0.6]])
+
+(defn -main [& _]
+  ;; Validation
+  (doseq [[label graph path]
+          [["unknown operator" (mono [:+ 1 [:nope :x]]) [:outputs 0 2]]
+           ["wrong argument count" (mono [:* 2.0 [:sin :x :x]]) [:outputs 0 2]]
+           ["unbound name" {:inputs [:x] :outputs [:x [:+ :x :y]]} [:outputs 1 2]]
+           ["feedback name is local" (mono [:+ [:feedback :y [:* :y 0.5]] :y]) [:outputs 0 2]]
+           ["negative delay" (mono [:delay :x -1]) [:outputs 0 2]]
+           ["slider out of range" (mono [:slider "a" 5 0 1 0.1]) [:outputs 0]]
+           ["duplicate input" {:inputs [:x :x] :outputs [:x]} [:inputs]]
+           ["no outputs" {:inputs [:x] :outputs []} [:outputs]]]]
+    (let [e (error-of #(g/check graph))]
+      (check (str "rejects " label) (and (= :graph-error (:type e)) (= path (:path e))))))
+  (check "equal graphs have equal keys, different ones don't"
+         (and (= (g/graph-key (mono [:+ :x 1])) (g/graph-key (mono (vec (list :+ :x 1)))))
+              (not= (g/graph-key (mono [:+ :x 1])) (g/graph-key (mono [:+ :x 1.5])))))
+
+  ;; Every operator: expected value, and both backends agree
+  (doseq [[expr expected] values]
+    (check (pr-str expr)
+           (and (or (nil? expected) (close? expected (last-of expr 8 0.3)))
+                (agree? (mono expr)))))
+  (check "every operator is covered"
+         (every? (set (map (fn [[e _]] (first e)) values)) (keys g/operators)))
+
+  ;; Structure
+  (check "a name used twice is one input"
+         (= 1 (let [p (l/compile-graph (mono [:+ [:* :x 0.8] [:* :x 0.2]])) n (s/processor-inputs p)] (s/free! p) n)))
+  (check "delay" (let [o (first (out (mono [:delay :x 3]) :llvm 6 1.0))] (= [0.0 0.0 0.0 1.0 1.0 1.0] o)))
+  (check "feedback: y = x + 0.5 y'"
+         (every? true? (map close? [1.0 1.5 1.75 1.875] (first (out (mono [:feedback :y [:+ :x [:* 0.5 :y]]]) :llvm 4 1.0)))))
+  (check "nested feedback uses the outer name"
+         ;; z = x + 0.5 z' + 0.25 y', y = z
+         (every? true? (map close? [1.0 1.75 2.3125]
+                            (first (out (mono [:feedback :y [:feedback :z [:+ :x [:* 0.5 :z] [:* 0.25 :y]]]]) :llvm 3 1.0)))))
+  (check "feedback name shadows an input"
+         (every? true? (map close? [1.0 2.0 3.0] (first (out (mono [:feedback :x [:+ :x 1.0]]) :llvm 3 9.0)))))
+  (check "no inputs, two outputs"
+         (= [[0.5] [2.0]] (out {:inputs [] :outputs [0.5 [:+ 1.0 1.0]]} :llvm 1 0.0)))
+  (check "swapped and unused inputs"
+         (= [3 2] (let [p (l/compile-graph {:inputs [:a :b :c] :outputs [:b :a]})
+                        n [(s/processor-inputs p) (s/processor-outputs p)]] (s/free! p) n)))
+  (check "library synth with computed arguments"
+         (agree? {:inputs []
+                  :outputs [[:faust "fi.lowpass(2)" [:+ 1000 [:* 500 [:faust "os.osc" 3]]]
+                             [:* 0.3 [:faust "os.sawtooth" [:slider "freq" 110 20 2000 0.1]]]]]}))
+  (check "library arity error names the expression"
+         (re-find #"fi.lowpass" (str (:message (error-of #(l/compile-graph (mono [:faust "fi.lowpass(2)" :x])))))))
+
+  ;; Sharing: 2^depth paths, depth distinct expressions
+  (doseq [depth [8 16]]
+    (cpp/cfaust.tic)
+    (let [e (reduce (fn [e _] [:sin [:+ e e]]) :x (range depth))
+          p (l/compile-graph (mono e))]
+      (println "shared depth" depth "ms" (cpp/cfaust.toc))
+      (s/free! p)))
+  (check "no processor leaked" (zero? (s/live-processors)))
+
+  (if (zero? @failures)
+    (println "graph-test passed")
+    (println "graph-test FAILED:" @failures)))

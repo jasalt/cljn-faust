@@ -1,0 +1,120 @@
+(ns cljn-faust.lower
+  "Graph data -> Faust boxes -> processor.
+
+  Each expression becomes a box with one input per name in scope, in scope
+  order. An operator splits the scope to all its arguments. See
+  docs/adr/2026-12-27-boxes-with-named-inputs.md."
+  (:require [cljn-faust.graph :as g]
+            [cljn-faust.session :as s]))
+
+(defn par-all [boxes] (reduce s/par-box boxes))
+
+(defn wires [n] (par-all (mapv (fn [_] (s/wire)) (range n))))
+
+(defn only
+  "n inputs, passing through just input i (none if i is nil)."
+  [i n]
+  (par-all (mapv (fn [k] (if (= k i) (s/wire) (s/cut))) (range n))))
+
+(defn index-of [scope x]
+  (first (filter (fn [i] (= x (nth scope i))) (range (count scope)))))
+
+(defn source
+  "A box without inputs, made to ignore the n names in scope."
+  [box n]
+  (if (zero? n) box (s/par-box (only nil n) box)))
+
+(defn fan-out
+  "Feeds the scope to every box in args."
+  [args n]
+  (cond (= 1 (count args)) (first args)
+        (zero? n) (par-all args)
+        :else (s/split-box (wires n) (par-all args))))
+
+(defn imported
+  "The box of a Faust expression, parsed once per session."
+  [env code]
+  (or (get @(:imports env) code)
+      (let [box (s/faust code)]
+        (swap! (:imports env) assoc code box)
+        box)))
+
+(declare lower)
+
+(defn lower-call [env box args scope]
+  (if (empty? args)
+    (source box (count scope))
+    (s/seq-box (fan-out (mapv #(lower env % scope) args) (count scope)) box)))
+
+(defn lower-faust [env expr scope]
+  (let [code (nth expr 1)
+        args (subvec expr 2)
+        box (imported env code)]
+    (when-not (and (= (count args) (s/inputs box)) (= 1 (s/outputs box)))
+      (throw (ex-info (str "Faust expression " (pr-str code) " has " (s/inputs box) " inputs and "
+                           (s/outputs box) " outputs, but is used with " (count args)
+                           " arguments and 1 output")
+                      {:type :graph-error :expr expr})))
+    (lower-call env box args scope)))
+
+(defn lower-new [env expr scope]
+  (cond
+    (integer? expr) (source (s/int-const expr) (count scope))
+    (number? expr) (source (s/real-const expr) (count scope))
+    (keyword? expr) (only (index-of scope expr) (count scope))
+    :else
+    (let [op (first expr)]
+      (cond
+        (contains? g/operators op)
+        (let [box (imported env (first (get g/operators op)))
+              args (subvec expr 1)]
+          (if (> (count args) 3)
+            ;; + and * with many arguments: fold to the left
+            (lower env (reduce (fn [a b] [op a b]) args) scope)
+            (if (and (= 3 (count args)) (not= op :select))
+              (lower env [op [op (nth args 0) (nth args 1)] (nth args 2)] scope)
+              (lower-call env box args scope))))
+
+        (= op :delay)
+        (lower-call env (imported env (str "@(" (nth expr 2) ")")) [(nth expr 1)] scope)
+
+        ;; The new name comes first in scope, where ~ feeds the output back.
+        ;; An inner use of an outer name with the same spelling is shadowed.
+        (= op :feedback)
+        (let [name (nth expr 1)
+              hidden (mapv (fn [x] (if (= x name) ::shadowed x)) scope)]
+          (s/rec-box (lower env (nth expr 2) (vec (cons name hidden))) (s/wire)))
+
+        (= op :slider)
+        (let [[_ label init lo hi step] expr]
+          (source (imported env (str "hslider(" (pr-str label) "," init "," lo "," hi "," step ")"))
+                  (count scope)))
+
+        (= op :button)
+        (source (imported env (str "button(" (pr-str (nth expr 1)) ")")) (count scope))
+
+        :else (lower-faust env expr scope)))))
+
+(defn lower
+  "The box of expr. Equal expressions in the same scope share one box."
+  [env expr scope]
+  (let [k [scope expr]]
+    (or (get @(:boxes env) k)
+        (let [box (lower-new env expr scope)]
+          (swap! (:boxes env) assoc k box)
+          box))))
+
+(defn lower-graph
+  "The box of a checked graph. Call inside a session."
+  [graph]
+  (let [scope (:inputs graph)
+        env {:boxes (atom {}) :imports (atom {})}]
+    (fan-out (mapv #(lower env % scope) (:outputs graph)) (count scope))))
+
+(defn compile-graph
+  "Checks and compiles a graph; returns a processor id (see
+  cljn-faust.session). backend is :llvm (default) or :interpreter."
+  ([graph] (compile-graph graph :llvm))
+  ([graph backend]
+   (g/check graph)
+   (s/with-session (s/compile-box (lower-graph graph) backend))))

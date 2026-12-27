@@ -1,0 +1,72 @@
+(ns cljn-faust.session-test
+  (:require [cljn-faust.session :as s]))
+
+(def failures (atom 0))
+
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+
+(defn error-of
+  "The message f throws, or nil."
+  [f]
+  (try (f) nil
+       (catch cpp/std.exception e (str (cpp/.what e)))
+       (catch cpp/jank.runtime.object_ref e (str (ex-message e)))))
+
+(defn close? [a b] (< (abs (- a b)) 1.0e-5))
+
+(defn gain [k] (s/seq-box (s/par-box (s/wire) (s/real-const k)) (s/faust "*")))
+
+(defn -main [& _]
+  (let [p (s/with-session (s/compile-box (gain 0.25)))]
+    (s/init! p 48000)
+    (check "arity" (= [1 1] [(s/processor-inputs p) (s/processor-outputs p)]))
+    (check "gain renders after its session ended" (every? #(close? 0.25 %) (first (s/render p 300 1.0))))
+    (check "free" (and (s/free! p) (zero? (s/live-processors))))
+    (check "second free is harmless" (not (s/free! p)))
+    (check "freed processor can't be used" (some? (error-of #(s/render p 1 1.0)))))
+
+  (let [p (s/with-session (s/compile-box (gain 0.5) :interpreter))]
+    (s/init! p 48000)
+    (check "interpreter backend" (close? 0.5 (first (first (s/render p 1 1.0)))))
+    (s/free! p))
+
+  (check "large delay constant"
+         (let [p (s/with-session (s/compile-box (s/seq-box (s/wire) (s/faust "@(2000)"))))
+               out (do (s/init! p 48000) (first (s/render p 2002 1.0)))]
+           (s/free! p)
+           (and (close? 0.0 (nth out 1999)) (close? 1.0 (nth out 2000)))))
+
+  (check "arity error names the problem"
+         (let [e (error-of #(s/with-session (s/compile-box (s/seq-box (s/par-box (s/wire) (s/wire)) (s/wire)))))]
+           (and e (re-find #"outputs" e))))
+  (check "unknown library function is an error" (some? (error-of #(s/with-session (s/faust "os.nope(1)")))))
+  (check "exception thrown by user code gets out"
+         (= "mine" (error-of #(s/with-session (throw (ex-info "mine" {}))))))
+  (check "box outside a session is an error" (some? (error-of #(s/wire))))
+  (check "box from an old session is an error"
+         (let [old (s/with-session (s/wire))]
+           (re-find #"outside the session" (or (error-of #(s/with-session (s/seq-box old old))) ""))))
+  (check "nested session is an error, outer survives"
+         (s/with-session
+           (and (re-find #"nested" (or (error-of #(s/with-session 1)) ""))
+                (= 1 (s/inputs (s/wire))))))
+
+  (let [jobs (doall (map (fn [i]
+                           (future
+                             (let [k (* 0.01 (inc i))]
+                               (every? (fn [_]
+                                         (error-of #(s/with-session (s/faust "nope")))
+                                         (let [p (s/with-session (s/compile-box (gain k)))
+                                               v (do (s/init! p 48000) (first (first (s/render p 1 1.0))))]
+                                           (s/free! p)
+                                           (close? k v)))
+                                       (range 10)))))
+                         (range 8)))]
+    (check "8 threads compiling at once, with failures mixed in" (every? deref jobs)))
+  (check "no processor leaked" (zero? (s/live-processors)))
+
+  (if (zero? @failures)
+    (println "session-test passed")
+    (println "session-test FAILED:" @failures)))

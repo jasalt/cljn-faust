@@ -1,0 +1,75 @@
+(ns cljn-faust.session
+  "libfaust compiler sessions and compiled processors.
+
+  Boxes are integer handles, valid only inside the `with-session` that made
+  them. Processors are integer ids that live until `free!`.")
+
+(cpp/raw "#include <cljn_faust/compiler.hpp>")
+
+(defn call-in-session
+  "Calls f with the libfaust compiler locked to this thread. Sessions can't be
+  nested. The compiler is released even if f throws."
+  [f]
+  (cpp/cfaust.begin_session)
+  (try
+    (f)
+    (finally
+      (cpp/cfaust.end_session))))
+
+(defmacro with-session [& body]
+  `(call-in-session (fn [] ~@body)))
+
+;; Boxes
+
+(defn wire [] (cpp/cfaust.wire))
+(defn cut [] (cpp/cfaust.cut))
+(defn int-const [n] (cpp/cfaust.int_const n))
+(defn real-const [x] (cpp/cfaust.real_const x))
+(defn seq-box [a b] (cpp/cfaust.seq a b))
+(defn par-box [a b] (cpp/cfaust.par a b))
+(defn split-box [a b] (cpp/cfaust.split a b))
+(defn merge-box [a b] (cpp/cfaust.merge a b))
+(defn rec-box [a b] (cpp/cfaust.rec a b))
+
+(defn library-dir []
+  (let [dir (cpp/std.getenv "FAUST_LIBRARIES")]
+    (if (cpp/== dir cpp/nullptr)
+      (throw (ex-info "FAUST_LIBRARIES is not set; run inside `nix develop`" {}))
+      (str dir))))
+
+(defn faust
+  "The box of a Faust expression, with the standard library imported:
+  (faust \"fi.lowpass(2)\")."
+  [expr]
+  (cpp/cfaust.import_source
+   (str "import(\"stdfaust.lib\"); process = " expr ";") (library-dir)))
+
+(defn inputs [box] (cpp/cfaust.box_arity box false))
+(defn outputs [box] (cpp/cfaust.box_arity box true))
+
+(defn compile-box
+  "Compiles a box and returns a processor id. backend is :llvm or :interpreter."
+  ([box] (compile-box box :llvm))
+  ([box backend]
+   (when-not (contains? #{:llvm :interpreter} backend)
+     (throw (ex-info (str "unknown backend " backend) {:backend backend})))
+   (cpp/cfaust.compile_box box "cljn_faust" (= backend :interpreter))))
+
+;; Processors
+
+(defn init! [processor sample-rate] (cpp/cfaust.init_processor processor sample-rate) processor)
+(defn free!
+  "Frees a processor. Returns false if it was already freed."
+  [processor]
+  (cpp/cfaust.free_processor processor))
+(defn processor-inputs [processor] (cpp/cfaust.processor_inputs processor))
+(defn processor-outputs [processor] (cpp/cfaust.processor_outputs processor))
+(defn live-processors [] (cpp/cfaust.live_processor_count))
+
+(defn render
+  "Renders frames offline with every input held at `input`. Returns one vector
+  of samples per output channel."
+  [processor frames input]
+  (let [channels (cpp/cfaust.render processor frames input)]
+    (mapv (fn [c] (mapv (fn [i] (cpp/cfaust.rendered_at processor c i)) (range frames)))
+          (range channels))))

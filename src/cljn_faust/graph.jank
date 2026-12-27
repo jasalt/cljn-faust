@@ -1,0 +1,114 @@
+(ns cljn-faust.graph
+  "DSP graphs as plain data, checked before anything native is touched.
+
+  An expression is one of
+    440, 0.5                      a constant (integers stay integers)
+    :x                            an input or feedback variable
+    [:+ a b ...]                  an operator, see `operators`
+    [:delay x n]                  x delayed by n samples
+    [:feedback :y body]           body, where :y is its own previous sample
+    [:slider name init lo hi step]  a live parameter; [:button name] is 0 or 1
+    [:faust \"fi.lowpass(2)\" a ...] a one-output Faust expression applied to a ...
+
+  A graph is {:inputs [:l :r] :outputs [expr ...]}. A name used twice is the
+  same signal twice, unlike two wires in a Faust box.")
+
+(def operators
+  "Operator -> [Faust expression, min args, max args (nil: any number)]."
+  {:+ ["+" 2 nil], :* ["*" 2 nil], :- ["-" 2 2], :/ ["/" 2 2]
+   :mod ["%" 2 2], :pow ["pow" 2 2], :min ["min" 2 2], :max ["max" 2 2]
+   :< ["<" 2 2], :<= ["<=" 2 2], :> [">" 2 2], :>= [">=" 2 2], := ["==" 2 2]
+   :sin ["sin" 1 1], :cos ["cos" 1 1], :tan ["tan" 1 1], :exp ["exp" 1 1]
+   :log ["log" 1 1], :sqrt ["sqrt" 1 1], :abs ["abs" 1 1], :floor ["floor" 1 1]
+   :int ["int" 1 1], :float ["float" 1 1]
+   ;; [:select c a b]: a when c is 0, b when c is 1
+   :select ["select2" 3 3]})
+
+(defn fail
+  "Throws a graph error. path leads from the graph to the bad expression."
+  [message path expr]
+  (throw (ex-info (str message " at " (pr-str path) ": " (pr-str expr))
+                  {:type :graph-error :path path :expr expr})))
+
+(defn check-args [expr lo hi path]
+  (let [n (dec (count expr))]
+    (when (or (< n lo) (and hi (> n hi)))
+      (fail (str (first expr) " takes "
+                 (cond (nil? hi) (str "at least " lo)
+                       (= lo hi) lo
+                       :else (str lo " to " hi))
+                 " argument" (when-not (= 1 lo hi) "s") ", got " n)
+            path expr))))
+
+(declare check-expr)
+
+(defn check-from
+  "Checks the arguments of expr from position i on."
+  [expr i scope path]
+  (doseq [k (range i (count expr))]
+    (check-expr (nth expr k) scope (conj path k))))
+
+(defn check-expr [expr scope path]
+  (cond
+    (number? expr) nil
+    (keyword? expr) (when-not (contains? scope expr) (fail "unknown name" path expr))
+    (and (vector? expr) (pos? (count expr)))
+    (let [op (first expr)]
+      (cond
+        (contains? operators op)
+        (let [spec (get operators op)]
+          (check-args expr (nth spec 1) (nth spec 2) path)
+          (check-from expr 1 scope path))
+
+        (= op :delay)
+        (do (check-args expr 2 2 path)
+            (let [n (nth expr 2)]
+              (when-not (and (integer? n) (>= n 0))
+                (fail "delay length must be a non-negative integer" (conj path 2) n)))
+            (check-expr (nth expr 1) scope (conj path 1)))
+
+        (= op :feedback)
+        (do (check-args expr 2 2 path)
+            (when-not (keyword? (nth expr 1))
+              (fail "feedback needs a keyword name" (conj path 1) (nth expr 1)))
+            (check-expr (nth expr 2) (conj scope (nth expr 1)) (conj path 2)))
+
+        (= op :slider)
+        (do (check-args expr 5 5 path)
+            (when-not (string? (nth expr 1)) (fail "slider needs a string name" (conj path 1) (nth expr 1)))
+            (doseq [k (range 2 6)]
+              (when-not (number? (nth expr k)) (fail "slider values must be numbers" (conj path k) (nth expr k))))
+            (when-not (<= (nth expr 3) (nth expr 2) (nth expr 4))
+              (fail "slider start value is outside its range" path expr)))
+
+        (= op :button)
+        (do (check-args expr 1 1 path)
+            (when-not (string? (nth expr 1)) (fail "button needs a string name" (conj path 1) (nth expr 1))))
+
+        (= op :faust)
+        (do (check-args expr 1 nil path)
+            (when-not (string? (nth expr 1)) (fail "Faust code must be a string" (conj path 1) (nth expr 1)))
+            (check-from expr 2 scope path))
+
+        :else (fail "unknown operator" path expr)))
+    :else (fail "not an expression" path expr)))
+
+(defn check
+  "Returns graph if it is well-formed, otherwise throws with the path of the
+  first bad expression. Arities of [:faust ...] are only known when compiling."
+  [graph]
+  (when-not (and (map? graph) (vector? (:inputs graph)) (vector? (:outputs graph)))
+    (fail "a graph needs :inputs and :outputs vectors" [] graph))
+  (let [ins (:inputs graph) outs (:outputs graph)]
+    (doseq [k (range (count ins))]
+      (when-not (keyword? (nth ins k)) (fail "input names must be keywords" [:inputs k] (nth ins k))))
+    (when-not (= (count ins) (count (set ins))) (fail "duplicate input name" [:inputs] ins))
+    (when (zero? (count outs)) (fail "a graph needs at least one output" [:outputs] outs))
+    (doseq [k (range (count outs))]
+      (check-expr (nth outs k) (set ins) [:outputs k])))
+  graph)
+
+(defn graph-key
+  "A string that is equal for equal graphs, for use as a cache key."
+  [graph]
+  (pr-str [(:inputs graph) (:outputs graph)]))

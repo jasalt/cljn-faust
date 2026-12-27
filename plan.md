@@ -140,9 +140,8 @@ versions and locale. The first numbers are in the
 
 ## 7. Decisions still open
 
-1. How the classic locale is applied safely.
-2. State handling across swaps beyond crossfading.
-3. `mydsp_poly` from Faust, or our own voice handling.
-4. How exports are packaged, and whether they reuse the `../jank-synth` CLAP code.
+1. State handling across swaps beyond crossfading.
+2. `mydsp_poly` from Faust, or our own voice handling.
+3. How exports are packaged, and whether they reuse the `../jank-synth` CLAP code.
 
 Each becomes an ADR when its task closes.

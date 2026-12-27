@@ -1,0 +1,41 @@
+(ns cljn-faust.listen
+  "Listening test on the default sound card, about 40 s. Turn the volume down
+  first. Run: nix develop -c ./dev cljn-faust.listen"
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.synth :refer [defsynth play! ctl! stop!]]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(defn say [text] (println text) (flush))
+(defn wait [ms] (cpp/cfaust_test.sleep_ms ms))
+
+(defsynth tone [freq [220 20 2000] amp [0.15 0 1]] [:* amp [:faust "os.osc" freq]])
+(defsynth sides [amp [0.15 0 1]]
+  [[:* amp [:faust "os.osc" 330]] [:* amp [:faust "os.osc" 440]]])
+
+(defn -main [& args]
+  (e/set-gain! 0.5)
+  (e/start-audio! (if (= "null" (first args)) :null :portaudio))
+  (say "1. Steady 220 Hz tone, both sides, no crackle")
+  (play! tone)
+  (wait 4000)
+  (say "2. Four pitch steps")
+  (doseq [f [247 262 294 330]] (ctl! tone :freq f) (wait 700))
+  (say "3. 330 Hz left, 440 Hz right")
+  (stop! tone)
+  (play! sides)
+  (wait 4000)
+  (stop!)
+  (say "4. 100 recompiles of a filtered saw, brightness moving: no clicks or gaps")
+  (dotimes [k 100]
+    (let [cutoff (+ 400 (* 30 (if (< k 50) k (- 100 k))))]
+      (defsynth tone [amp [0.15 0 1]]
+        [:* amp [:faust "fi.lowpass(2)" cutoff [:faust "os.sawtooth" 110]]]))
+    (when (zero? k) (play! tone))
+    (wait 200))
+  (say "5. Fade to silence")
+  (stop!)
+  (wait 1000)
+  (e/stop-audio!)
+  (println "xruns and timings:" (e/stats))
+  (println "listen done"))

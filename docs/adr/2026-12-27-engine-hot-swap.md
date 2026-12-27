@@ -41,5 +41,5 @@ deadline. Offline tests check that fades have no jumps, and that no compiled cod
   throws a normal error. ALSA also failed to load its PipeWire plugin from the Nix store, in the VM
   and on the host, so the dev shell now sets `ALSA_PLUGIN_DIR` (cljn-faust-p3b.6). With it,
   PortAudio played through a PipeWire server with a virtual output in the VM: `cljn-faust.listen`
-  had 0 xruns over 105 swaps, counting only blocks that took too long to render.
+  had 0 xruns over 105 swaps, as reported by PortAudio.
 - Heavy synths, other block sizes in real time, and aarch64.

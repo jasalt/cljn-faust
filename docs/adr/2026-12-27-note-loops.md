@@ -31,11 +31,30 @@ endless generated music, but needs that thread to stay ahead of every pause.
 of 7, 64, 100, 256 and 1000 frames. 60 new loops and 60 redefinitions while playing gave no xruns
 on the null driver, with a worst block of about 0.25 ms, and the clock followed real time.
 
+`spikes/dense_loops.jank` measures two more things, offline in the VM:
+
+- At 97 beats per minute (29690.7 frames per beat), all 970 notes in 10 minutes started less than
+  one frame after their exact time.
+- Share of one core used by small two-saw synths, each with 8 notes per beat at 120 beats per
+  minute. "Spread" means that no two synths start notes together:
+
+| Synths, block | No loops | Same times | Spread |
+|---|---|---|---|
+| 4, 256 frames | 0.7% | 2.0% | 2.0% |
+| 16, 256 frames | 2.5% | 7.4% | 8.1% |
+| 4, 64 frames | 2.1% | 3.5% | 3.5% |
+| 16, 64 frames | 2.7% | 8.3% | 8.9% |
+
+So splitting blocks for spread notes costs little; most of the difference to "no loops" is the
+sounding notes. The worst block in three runs was 1.95 ms of 5.3 ms, and 0.92 ms of 1.33 ms at 64
+frames.
+
+The spike also found a bug, now fixed: a loop started together with its synth lost its first note,
+because the loop ran before the new voice was in place.
+
 ## Consequences
 
-- Many notes at different times mean many short blocks, which cost more. Not measured.
 - A loop replaced from the REPL changes at once, not at the next bar.
 - Exported programs and plugins have no loops; a plugin's host sends the notes.
 
-Not tested: listening, real sound hardware, long sessions, tempos that aren't whole frames per beat
-(rounding is under one frame by construction).
+Not tested: listening, real sound hardware, sessions longer than 10 minutes, heavy synths.

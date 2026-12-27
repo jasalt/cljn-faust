@@ -1,0 +1,90 @@
+(ns dense-loops
+  "Cost of loops whose notes start at many different times, and accuracy of note
+  times at a tempo that isn't a whole number of frames per beat.
+    nix develop -c ./dev dense-loops"
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.sounds :as x]
+            [cljn-faust.synth :as y :refer [play-poly! loop! set-tempo! stop!]]))
+
+(cpp/raw "#include <cljn_faust/engine.hpp>
+#include <cljn_faust/timer.hpp>
+namespace cfaust_test
+{
+  // Renders `minutes` in pieces and compares each rise from silence with
+  // k * frames_per_beat, counted from beat 0. Needs a clock that starts at 0.
+  struct drift { long long notes; double worst; double last; };
+  inline drift measure_drift(int minutes, double frames_per_beat)
+  {
+    drift d{ 0, 0, 0 };
+    long long at = 0;
+    float before = 0;
+    for(int piece = 0; piece < minutes * 6; ++piece)
+    {
+      cfaust::capture(480000, 256);
+      for(size_t i = 0; i < cfaust::eng.captured.size(); i += 2, ++at)
+      {
+        float const v = cfaust::eng.captured[i];
+        if(v > 0 && before <= 0)
+        {
+          double const late = double(at) - double(d.notes) * frames_per_beat;
+          if(std::fabs(late) > std::fabs(d.worst)) d.worst = late;
+          d.last = late;
+          ++d.notes;
+        }
+        before = v;
+      }
+    }
+    return d;
+  }
+  inline double drift_notes(drift const &d) { return double(d.notes); }
+  inline double drift_worst(drift const &d) { return d.worst; }
+  inline double drift_last(drift const &d) { return d.last; }
+}")
+
+(defn organ [i]
+  (y/define! (str "dense/organ" i)
+             (let [gate [:slider "gate" 0 0 1 1]
+                   f (x/midi->hz [:slider "note" 60 0 127 1])]
+               [:* 0.02 (x/adsr 0.005 0.1 0.6 0.05 gate)
+                (x/resonant-lowpass 2000 2 [:+ (x/saw f) (x/saw [:* 1.01 f])])])))
+
+(defn notes
+  "32 notes of 1/8 beat per synth in 4 beats. `shift` moves each synth's notes."
+  [i shift]
+  (mapv (fn [k] [(+ (* k 0.125) (* i shift)) (+ 40 (mod (* 7 (+ k i)) 40)) 0.1]) (range 32)))
+
+(defn run [synths shift block]
+  (doseq [i (range synths)]
+    (let [s (organ i)]
+      (play-poly! s 4)
+      (when shift (loop! s 4 (notes i shift)))))
+  (cpp/cfaust.capture 48000 block)
+  (e/reset-stats!)
+  (cpp/cfaust_test.tic)
+  (cpp/cfaust.capture 960000 block)
+  (let [ms (cpp/cfaust_test.toc) st (e/stats)]
+    (println (pr-str {:synths synths :shift shift :block block
+                      :cpu-percent (/ (int (* 1000 (/ ms 20000.0))) 10.0)
+                      :worst-ms (:max-block-ms st)
+                      :budget-ms (/ (* 1000.0 block) 48000)
+                      :bad (:bad-samples st)})))
+  (stop!)
+  (cpp/cfaust.capture 9600 256))
+
+(defn -main [& _]
+  (e/set-gain! 1.0)
+  (e/set-fade! 0)
+  ;; First, while the clock is at 0
+  (let [s (y/define! "dense/gate" [:* 0.5 [:slider "gate" 0 0 1 1] [:/ [:slider "note" 1 0 127 1] 127]])]
+    (set-tempo! 97)
+    (play-poly! s 2)
+    (loop! s 1 [[0 100 0.5]])
+    (let [d (cpp/cfaust_test.measure_drift 10 (/ (* 60.0 48000) 97))]
+      (println (pr-str {:minutes 10 :bpm 97 :notes (cpp/cfaust_test.drift_notes d)
+                        :worst-frames (cpp/cfaust_test.drift_worst d) :last-frames (cpp/cfaust_test.drift_last d)})))
+    (stop!)
+    (cpp/cfaust.capture 9600 256))
+  (set-tempo! 120)
+  (doseq [block [256 64] n [4 16] shift [nil 0 0.0037]]
+    (run n shift block))
+  (println "dense-loops done"))

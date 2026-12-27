@@ -118,6 +118,14 @@ Standalone C++ export, CLAP plugin, and a UI built on `../cljn-qt`.
 or LLVM. Reached for programs and CLAP plugins in our test host; no real plugin host tried yet. The
 UI works offscreen ([ADR](docs/adr/2026-12-27-live-ui.md)); nobody has used it on a desktop yet.
 
+### Phase 5: Playing music
+
+`ideation.md` asks for musical structures and an Overtone-like environment. Loops of notes as data,
+timed by the audio thread ([ADR](docs/adr/2026-12-27-note-loops.md)), and recording to a file.
+MIDI input is left out until someone can test it with a keyboard.
+**Done when** loops play in time, can be replaced while they sound, and a session can be kept as a
+file.
+
 ## 5. Measurements to keep
 
 Compile time (first, repeat, cached), edit-to-sound time, render time relative to real time, worst

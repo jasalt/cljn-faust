@@ -139,6 +139,34 @@
 (defn note-off! "Releases a note." [synth pitch] (engine/note-off! (slot-of synth) pitch))
 (defn notes-off! "Releases all notes of a synth." [synth] (engine/notes-off! (slot-of synth)))
 
+(defn loop!
+  "Repeats notes on a synth started with play-poly!:
+    (loop! keys 4 [[0 60] [1 64 0.5] [2 67 2 0.6]])
+  Each note is [start pitch length? gain?], in beats; `steps` writes them more
+  briefly. The audio thread keeps time, to the frame. All loops follow one beat
+  clock, so a new or changed one joins in at the place it would have reached.
+  Redefining the synth keeps its loop; (loop! keys) ends it."
+  ([synth] (loop! synth 1 []))
+  ([synth beats notes] (engine/loop! (slot-of synth) beats notes)))
+
+(defn steps
+  "Notes for loop!, from steps that share `beats` equally: a pitch, nil for a
+  rest, a set for a chord, or a vector to divide a step again.
+    (loop! keys 4 (steps 4 [48 nil #{60 64 67} [62 64]]))"
+  ([beats items] (steps 0 beats items))
+  ([start beats items]
+   (let [length (/ (double beats) (max 1 (count items)))]
+     (vec (mapcat (fn [i item]
+                    (let [at (+ start (* i length))]
+                      (cond
+                        (nil? item) []
+                        (set? item) (map (fn [pitch] [at pitch length]) (sort item))
+                        (vector? item) (steps at length item)
+                        :else [[at item length]])))
+                  (range) items)))))
+
+(def set-tempo! engine/set-tempo!)
+
 (defn route!
   "Sends a synth's sound into `effect`, a playing synth whose body uses :left and
   :right, instead of the main mix. With one argument, back to the main mix.

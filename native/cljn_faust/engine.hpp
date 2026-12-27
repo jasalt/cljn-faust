@@ -62,13 +62,22 @@ namespace cfaust
     }
   };
 
+  // A loop of notes. Times are in beats.
+  struct pattern
+  {
+    struct note { double at, length; int pitch; float gain; };
+    double length{ 1 };
+    std::vector<note> notes; // sorted by `at`, all within the length
+  };
+
+  template <typename T>
   struct retire_queue // single producer (audio), single consumer (control)
   {
     static constexpr unsigned size = 64;
-    voice *items[size]{};
+    T *items[size]{};
     std::atomic<unsigned> head{ 0 }, tail{ 0 };
 
-    bool push(voice *v)
+    bool push(T *v)
     {
       auto const h = head.load(std::memory_order_relaxed);
       if(h - tail.load(std::memory_order_acquire) == size) return false;
@@ -76,11 +85,11 @@ namespace cfaust
       head.store(h + 1, std::memory_order_release);
       return true;
     }
-    voice *pop()
+    T *pop()
     {
       auto const t = tail.load(std::memory_order_relaxed);
       if(t == head.load(std::memory_order_acquire)) return nullptr;
-      voice *v = items[t % size];
+      T *v = items[t % size];
       tail.store(t + 1, std::memory_order_release);
       return v;
     }
@@ -89,10 +98,19 @@ namespace cfaust
   struct slot
   {
     std::atomic<voice *> pending{ nullptr };
+    std::atomic<pattern *> pending_loop{ nullptr };
+    std::atomic<bool> drop_notes{ false }; // forget the notes a loop has started
 
     // Audio side (control side while no driver runs)
     voice *current{ nullptr }, *fading{ nullptr };
     int fade_pos{ 0 }, fade_len{ 0 };
+    pattern *loop{ nullptr };
+    size_t next_note{ 0 };
+    double loop_start{ 0 }; // beat at which the current round of the loop began
+    // Notes the loop has started, by pitch. They end on time even if the loop is
+    // replaced, and go on in a new voice.
+    struct { double end; float gain; bool on; } looped[128]{};
+    int looped_count{ 0 };
 
     // Control side: the last voice handed over, pending or current, so alive
     voice *newest{ nullptr };
@@ -103,8 +121,65 @@ namespace cfaust
       held.erase(std::remove_if(held.begin(), held.end(), [&](note_event const &e) { return e.pitch == pitch; }), held.end());
     }
 
+    void end_looped(int pitch)
+    {
+      if(std::exchange(looped[pitch].on, false)) --looped_count;
+    }
+
+    // Plays what is due at beat `now`. `slack` is a small part of a frame, so
+    // that rounding can't delay a note by a frame.
+    void run_loop(retire_queue<pattern> &retired, double now, double slack)
+    {
+      bool const heard = current && current->poly;
+      bool const drop = drop_notes.exchange(false, std::memory_order_acq_rel);
+      if(looped_count > 0)
+        for(int p = 0; p < 128; ++p)
+          if(looped[p].on && (drop || looped[p].end <= now + slack))
+          {
+            // With no room for the end of a note, try again in the next block.
+            if(!heard || current->timed.push({ note_event::off, p, 0 })) end_looped(p);
+            else looped[p].end = now;
+          }
+      if(pending_loop.load(std::memory_order_relaxed) && (!loop || retired.push(loop)))
+      {
+        loop = pending_loop.exchange(nullptr, std::memory_order_acq_rel);
+        // Join in at the place where the loop would be had it always run.
+        loop_start = std::floor((now + slack) / loop->length) * loop->length;
+        next_note = 0;
+        while(next_note < loop->notes.size() && loop_start + loop->notes[next_note].at < now - slack) ++next_note;
+        wrap();
+      }
+      while(loop && !loop->notes.empty() && next_time() <= now + slack)
+      {
+        pattern::note const &e = loop->notes[next_note++];
+        if(heard && current->timed.push({ note_event::on, e.pitch, e.gain }))
+        {
+          end_looped(e.pitch);
+          looped[e.pitch] = { loop_start + e.at + e.length, e.gain, true };
+          ++looped_count;
+        }
+        wrap();
+      }
+    }
+    void wrap()
+    {
+      if(next_note < loop->notes.size()) return;
+      next_note = 0;
+      loop_start += loop->length;
+    }
+    double next_time() const { return loop_start + loop->notes[next_note].at; }
+
+    // The beat of the next thing to do, or `latest` if that is earlier.
+    double next_event(double latest) const
+    {
+      if(loop && !loop->notes.empty()) latest = std::min(latest, next_time());
+      if(looped_count > 0)
+        for(auto const &l : looped) if(l.on) latest = std::min(latest, l.end);
+      return latest;
+    }
+
     // Returns true if a new voice took over.
-    bool next_voice(retire_queue &retired, int fade_frames)
+    bool next_voice(retire_queue<voice> &retired, int fade_frames)
     {
       if(fade_pos < fade_len) return false;
       if(fading)
@@ -116,6 +191,9 @@ namespace cfaust
       if(!v) return false;
       fading = current; // may be null: then this is a fade-in
       current = v;
+      if(v->poly)
+        for(int p = 0; looped_count > 0 && p < 128; ++p)
+          if(looped[p].on) v->timed.push({ note_event::on, p, looped[p].gain });
       fade_pos = 0;
       fade_len = std::max(1, fade_frames);
       return true;
@@ -174,7 +252,10 @@ namespace cfaust
   {
     // Shared
     slot slots[slot_count];
-    retire_queue retired;
+    retire_queue<voice> retired;
+    retire_queue<pattern> retired_loops;
+    std::atomic<double> tempo{ 120 }; // beats per minute
+    std::atomic<double> beat_now{ 0 }; // for reading
     std::atomic<float> gain{ 0.5f };
     static constexpr unsigned scope_size = 8192;
     std::atomic<float> scope[scope_size]{}; // latest output, both sides averaged
@@ -185,6 +266,7 @@ namespace cfaust
 
     // Audio side (control side while no driver runs)
     float last_gain{ 0.5f };
+    double beat{ 0 };
     float mix[max_block * 2]{};
     float bus[slot_count][max_block * 2]{}; // input of each slot
     route_map used_routes{ all_to_main() };
@@ -252,9 +334,21 @@ namespace cfaust
       int const fade = fade_frames.load(std::memory_order_relaxed);
       long long bad = 0;
       unsigned head = scope_head.load(std::memory_order_relaxed);
+      double const per_frame = tempo.load(std::memory_order_relaxed) / (60.0 * sr); // beats
+      double const slack = per_frame * 1e-3;
       while(n > 0)
       {
-        int const m = std::min(n, max_block);
+        for(slot &s : slots) s.run_loop(retired_loops, beat, slack);
+        int m = std::min(n, max_block);
+        // End the block where the next looped note starts or ends, so that it is
+        // on time to the frame. Not while rerouting: that fades over one block,
+        // which mustn't be very short.
+        if(!rising && routes.load(std::memory_order_relaxed) == used_routes)
+        {
+          double next = beat + m * per_frame;
+          for(slot const &s : slots) next = s.next_event(next);
+          m = std::clamp(int(std::ceil((next - beat - slack) / per_frame)), 1, m);
+        }
         std::fill(mix, mix + m * 2, 0.0f);
         bad += mix_slots(m, fade);
         for(int i = 0; i < m; ++i)
@@ -265,8 +359,10 @@ namespace cfaust
         }
         head += unsigned(m);
         scope_head.store(head, std::memory_order_release);
+        beat += m * per_frame;
         n -= m;
       }
+      beat_now.store(beat, std::memory_order_relaxed);
       last_gain = target;
       if(bad) bad_samples.fetch_add(bad, std::memory_order_relaxed);
       blocks.fetch_add(1, std::memory_order_relaxed);
@@ -278,6 +374,7 @@ namespace cfaust
     {
       int n = 0;
       while(voice *v = retired.pop()) { delete v; ++n; }
+      while(pattern *p = retired_loops.pop()) delete p;
       return n;
     }
 
@@ -324,6 +421,8 @@ namespace cfaust
       delete s.pending.exchange(nullptr);
       delete s.fading;
       delete s.current;
+      delete s.pending_loop.exchange(nullptr);
+      delete s.loop;
     }
   }
 
@@ -336,12 +435,23 @@ namespace cfaust
   }
   inline int slots() { return slot_count; }
 
+  inline void set_loop_locked(slot &s, pattern p)
+  {
+    delete s.pending_loop.exchange(new pattern{ std::move(p) }, std::memory_order_acq_rel);
+    eng.collect_locked();
+  }
+
   inline void hand_over(int i, code_ref c, int notes)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     slot &s = slot_at(i);
     voice *v = c ? new voice{ std::move(c), eng.sr, notes } : new voice;
-    if(notes == 0) s.held.clear();
+    if(notes == 0)
+    {
+      s.held.clear();
+      set_loop_locked(s, {});
+      s.drop_notes.store(true, std::memory_order_release);
+    }
     for(note_event const &e : s.held) v->notes.push(e);
     if(s.newest) v->carry_params(*s.newest);
     if(eng.warm_up > 0 && !v->poly && s.newest && !s.newest->players.empty())
@@ -400,7 +510,11 @@ namespace cfaust
     if(e.kind != note_event::all_off && (e.pitch < 0 || e.pitch > 127)) throw std::runtime_error("notes go from 0 to 127");
     if(!(e.gain >= 0 && e.gain <= 1)) throw std::runtime_error("gain goes from 0 to 1");
     if(!s.newest->notes.push(e)) throw std::runtime_error("too many notes waiting; is audio running?");
-    if(e.kind == note_event::all_off) s.held.clear();
+    if(e.kind == note_event::all_off)
+    {
+      s.held.clear();
+      s.drop_notes.store(true, std::memory_order_release);
+    }
     else s.forget(e.pitch);
     if(e.kind == note_event::on) s.held.push_back(e);
   }
@@ -413,6 +527,43 @@ namespace cfaust
     voice *v = slot_at(i).newest;
     return v ? v->sounding.load(std::memory_order_relaxed) : 0;
   }
+
+  // ---- loops -------------------------------------------------------------------
+
+  inline pattern new_pattern(double length)
+  {
+    if(!(length >= 0.0625 && length <= 4096)) throw std::runtime_error("a loop lasts 1/16 to 4096 beats");
+    pattern p;
+    p.length = length;
+    return p;
+  }
+  inline void add_note(pattern &p, double at, double length, int pitch, double gain)
+  {
+    if(!(at >= 0 && at < p.length)) throw std::runtime_error("a note must start within its loop");
+    if(!(length > 0 && length <= 4096)) throw std::runtime_error("a note lasts more than 0 and at most 4096 beats");
+    if(pitch < 0 || pitch > 127) throw std::runtime_error("notes go from 0 to 127");
+    if(!(gain >= 0 && gain <= 1)) throw std::runtime_error("gain goes from 0 to 1");
+    if(p.notes.size() >= 4096) throw std::runtime_error("a loop has at most 4096 notes");
+    p.notes.push_back({ at, length, pitch, float(gain) });
+  }
+  inline void set_loop(int i, pattern &p)
+  {
+    auto const key = [](pattern::note const &n) { return std::make_pair(n.at, n.pitch); };
+    std::sort(p.notes.begin(), p.notes.end(), [&](auto const &a, auto const &b) { return key(a) < key(b); });
+    for(size_t k = 1; k < p.notes.size(); ++k)
+      if(key(p.notes[k - 1]) == key(p.notes[k]))
+        throw std::runtime_error("note " + std::to_string(p.notes[k].pitch) + " starts twice at the same time");
+    std::lock_guard<std::mutex> const l{ eng.control };
+    slot &s = slot_at(i);
+    if(!s.newest || !s.newest->poly) throw std::runtime_error("this sound isn't played by notes; use play-poly!");
+    set_loop_locked(s, p);
+  }
+  inline void set_tempo(double bpm)
+  {
+    if(!(bpm >= 1 && bpm <= 1000)) throw std::runtime_error("tempo must be 1 to 1000 beats per minute");
+    eng.tempo.store(bpm);
+  }
+  inline double current_beat() { return eng.beat_now.load(); }
 
   // ---- parameters of a slot's newest voice -----------------------------------------
 

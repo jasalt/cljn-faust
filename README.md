@@ -43,6 +43,17 @@ For notes, give the sound a `gate`, and a `freq` or `note`:
 (note-off! keys 60)
 ```
 
+Loops repeat notes in time, and can be replaced while they play:
+
+```clojure
+(require '[cljn-faust.synth :refer [loop! steps set-tempo!]])
+
+(set-tempo! 100)
+(loop! keys 4 (steps 4 [48 nil #{60 64 67} [62 64]]))  ; 4 beats: note, rest, chord, two halves
+(loop! keys 4 [[0 48 2] [2.5 60 0.5 0.3]])             ; or [start pitch length gain]
+(loop! keys)                                           ; ends it
+```
+
 An effect can be a synth of its own, shared by others. Its echoes go on while you edit them:
 
 ```clojure

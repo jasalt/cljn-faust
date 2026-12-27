@@ -42,6 +42,22 @@
 (defn notes-off! [slot] (cpp/cfaust.notes_off slot) nil)
 (defn sounding-notes "Notes held or still fading." [slot] (cpp/cfaust.sounding_notes slot))
 
+(defn loop!
+  "Repeats notes every `beats` beats, replacing the slot's loop. Notes are
+  [start pitch length? gain?], in beats; length is 1 and gain 0.8 if left out.
+  No notes: the loop ends. Notes already sounding keep their length."
+  [slot beats notes]
+  (let [p (cpp/cfaust.new_pattern (double beats))]
+    (loop [notes (seq notes)]
+      (when notes
+        (let [[at pitch length gain] (first notes)]
+          (cpp/cfaust.add_note p (double at) (double (or length 1)) (int pitch) (double (or gain 0.8)))
+          (recur (next notes)))))
+    (cpp/cfaust.set_loop slot p)
+    nil))
+(defn set-tempo! "Beats per minute, 120 at first." [bpm] (cpp/cfaust.set_tempo (double bpm)) bpm)
+(defn beat "Beats since audio first ran. Loops of n beats start at multiples of n." [] (cpp/cfaust.current_beat))
+
 (defn route!
   "Sends a slot's output to the input of slot `to` instead of the main mix. With
   one argument, back to the main mix. Routes can't form a loop."

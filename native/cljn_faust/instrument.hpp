@@ -110,7 +110,8 @@ namespace cfaust
     std::vector<float *> ip, op, onep, tail, in_tail;
     std::vector<std::unique_ptr<param>> params;
     std::vector<role> roles;
-    note_queue notes;
+    note_queue notes;                // from the control side
+    note_queue timed;                // from the audio thread itself, for loops
     long long starts{ 0 };
     int bad{ 0 };                    // NaN or infinite samples left out; reset by the reader
     std::atomic<int> sounding{ 0 };  // notes held or fading
@@ -195,7 +196,13 @@ namespace cfaust
     void read_notes()
     {
       for(player &p : players) p.fresh = p.waiting;
-      while(note_event const *e = notes.peek())
+      read_notes(timed);
+      read_notes(notes);
+    }
+
+    void read_notes(note_queue &from)
+    {
+      while(note_event const *e = from.peek())
       {
         bool wait = false;
         if(e->kind != note_event::on)
@@ -218,7 +225,7 @@ namespace cfaust
           p.started = ++starts;
           p.fresh = true;
         }
-        notes.drop();
+        from.drop();
       }
     }
 

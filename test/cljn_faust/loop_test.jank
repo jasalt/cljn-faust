@@ -1,0 +1,145 @@
+(ns cljn-faust.loop-test
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.synth :as y :refer [defsynth play! play-poly! loop! steps set-tempo! notes-off! stop!]]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception x (str (cpp/.what x)))
+       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
+(defn left ([n] (left n 256)) ([n block] (first (e/capture n block))))
+
+;; The output is the sum of the sounding pitches / 1000
+(defsynth probe [note 0 gate [0 0 1]] [:* gate [:/ note 1000.0]])
+(defsynth other [note 0 gate [0 0 1]] [:* gate [:/ note 1000.0]])
+(defsynth no-notes [amp 0.1] [:* amp [:faust "os.osc" 440]])
+
+(defn changes
+  "[[frame value] ...] where the output changes; values in thousandths."
+  [xs]
+  (loop [i 0 last-v 0 xs (seq xs) r []]
+    (if xs
+      (let [v (int (+ 0.5 (* 1000 (first xs))))]
+        (recur (inc i) v (next xs) (if (= v last-v) r (conj r [i v]))))
+      r)))
+(defn shift [n cs] (mapv (fn [[i v]] [(+ n i) v]) cs))
+(defn to-beat-multiple
+  "Runs on until the clock is at a multiple of n beats, at 3000 frames a beat."
+  [n]
+  (let [b (e/beat) k (* n (cpp/std.ceil (- (/ b (double n)) 1.0e-6)))]
+    (left (int (+ 0.5 (* 3000 (- k b)))))))
+
+(defn -main [& _]
+  (e/set-gain! 1.0)
+  (e/set-fade! 0)
+  (set-tempo! 960) ; 3000 frames a beat
+  (check "steps" (= [[0.0 48 1.0] [2.0 60 1.0] [2.0 64 1.0] [3.0 62 0.5] [3.5 64 0.5]]
+                    (steps 4 [48 nil #{64 60} [62 64]])))
+  (check "steps of nothing" (= [] (steps 4 [])))
+
+  (play-poly! probe 8)
+  (left 256)
+  (doseq [block [256 64 100 1000 7]]
+    (to-beat-multiple 2)
+    (loop! probe 2 [[0 50 0.5] [0.7 70 0.3] [1 100 1]])
+    (let [got (changes (left 12000 block))]
+      (check (str "every note is on time to the frame, block " block)
+             (= got (into [[0 50] [1500 0] [2100 70] [3000 100]]
+                          [[6000 50] [7500 0] [8100 70] [9000 100]])))
+      (when (< block 65) (println "   " (pr-str got))))
+    (loop! probe)
+    (left 256)
+    (check "a loop that ends leaves nothing hanging" (zero? (last (left 6000)))))
+
+  (to-beat-multiple 4)
+  (left 1500)
+  (loop! probe 4 [[0 10 0.25] [1 20 0.25]])
+  (check "a loop joins in where it would be" (= [1500 20] (first (changes (left 3000)))))
+  (loop! probe 1 [[0 60 1]])
+  (left 3000)
+  (check "a repeated note as long as its loop goes on" (= 60 (int (+ 0.5 (* 1000 (last (left 1000)))))))
+  (loop! probe 1 [[0 60 3]])
+  (left 9000)
+  (check "and a longer one restarts, it doesn't pile up" (= #{60} (set (map (fn [v] (int (+ 0.5 (* 1000 v)))) (left 9000)))))
+  (loop! probe)
+  (left 9500)
+
+  ;; Changes while a note sounds
+  (to-beat-multiple 4)
+  (loop! probe 4 [[0 50 2]])
+  (left 3000)
+  (loop! probe 4 [[3 30 0.5]])
+  (check "replacing a loop: sounding notes keep their length" (= [[0 50] [3000 0] [6000 30] [7500 0]] (changes (left 8000))))
+  (loop! probe)
+  (left 256)
+  (to-beat-multiple 4)
+  (loop! probe 4 [[0 50 2]])
+  (left 3000)
+  (y/define! (:name probe) [:* 2 [:slider "gate" 0 0 1 1] [:/ [:slider "note" 0 0 127 1] 1000.0]])
+  (check "redefining the synth keeps the loop and its sounding note" (= [[0 100] [3000 0] [9000 100]] (changes (left 9100))))
+  (notes-off! probe)
+  (check "notes-off! ends looped notes too" (zero? (last (left 512))))
+  (check "but not the loop" (some pos? (left 12000)))
+
+  (set-tempo! 480)
+  (loop! probe 1 [[0 40 0.5]])
+  (left 12000)
+  (let [all (changes (left 24000))
+        ;; A change at frame 0 is a note that was already sounding
+        ons (keep (fn [[i v]] (when (and (pos? v) (pos? i)) i)) all)]
+    (println "   " (pr-str all))
+    (check "half the tempo, twice the time" (every? #(= 6000 %) (map - (rest ons) ons))))
+  (set-tempo! 960)
+
+  ;; Stopping, and another synth in the same slot
+  (loop! probe 1 [[0 90 100]])
+  (left 3000)
+  (stop! probe)
+  (play-poly! other 4)
+  (check "a new synth doesn't inherit loop or notes" (every? zero? (drop 256 (left 9000))))
+  (play-poly! probe 4)
+  (to-beat-multiple 1)
+  (loop! probe 1 [[0 10 0.5]])
+  (loop! other 1 [[0.5 20 0.5]])
+  (check "two synths, one clock" (= [[0 10] [1500 20] [3000 10] [4500 20]] (changes (left 6000))))
+  (stop!)
+  (left 256)
+
+  (play! no-notes)
+  (check "a sound without notes can't loop" (re-find #"play-poly!" (or (error-of #(loop! no-notes 1 [[0 60]])) "")))
+  (stop!)
+  (play-poly! probe 4)
+  (doseq [[beats notes message] [[0 [] "1/16"] [4 [[4 60]] "within its loop"] [4 [[0 128]] "0 to 127"]
+                                 [4 [[0 60 0]] "more than 0"] [4 [[0 60 1 2]] "gain"] [4 [[1 60] [1 60 2]] "twice"]]]
+    (check (str "refused: " message) (re-find (re-pattern message) (or (error-of #(loop! probe beats notes)) ""))))
+  (check "bad tempo" (and (error-of #(set-tempo! 0)) (error-of #(set-tempo! 1001))))
+  (stop!)
+  (left 512)
+
+  ;; In real time, while synths and loops are replaced
+  (e/set-fade! 20)
+  (set-tempo! 240)
+  (e/start-audio! :null)
+  (e/reset-stats!)
+  (play-poly! probe 8)
+  (let [b0 (e/beat)]
+    (cpp/cfaust_test.tic)
+    (dotimes [i 60]
+      (loop! probe 4 (steps 4 [60 [62 (+ 40 i)] #{50 54 57} [70 71 72 73]]))
+      (y/define! (:name probe) [:* (+ 0.1 (* i 0.001)) [:slider "gate" 0 0 1 1] [:/ [:slider "note" 0 0 127 1] 1000.0]])
+      (cpp/cfaust_test.sleep_ms 20))
+    (let [beats (- (e/beat) b0) ms (cpp/cfaust_test.toc) st (e/stats)]
+      (println "    beats" beats "in ms" ms (pr-str st))
+      (check "the clock keeps real time" (< (abs (- beats (* 4 (/ ms 1000.0)))) 0.1))
+      (check "60 new loops and synths: no xruns" (and (zero? (:xruns st)) (zero? (:bad-samples st)) (zero? (:audio-thread-frees st))))))
+  (stop!)
+  (e/stop-audio!)
+
+  (if (zero? @failures)
+    (println "loop-test passed")
+    (println "loop-test FAILED:" @failures)))

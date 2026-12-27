@@ -80,18 +80,26 @@
 
 ;; Processors
 
-(defn init! [processor sample-rate] (cpp/cfaust.init_processor processor sample-rate) processor)
+;; Hold the shared owner across each DSP call, even if another thread frees the id.
+(defn init! [processor sample-rate]
+  (let [p (cpp/cfaust.get_processor processor)]
+    (cpp/.init (cpp/.-instance (cpp/* (cpp/.get p))) sample-rate))
+  processor)
 (defn free!
   "Frees a processor. Returns false if it was already freed."
   [processor]
   (cpp/cfaust.free_processor processor))
-(defn processor-inputs [processor] (cpp/cfaust.processor_inputs processor))
-(defn processor-outputs [processor] (cpp/cfaust.processor_outputs processor))
-(defn compiles "How many times libfaust has compiled a graph." [] (cpp/cfaust.compiles))
+(defn processor-inputs [processor]
+  (let [p (cpp/cfaust.get_processor processor)]
+    (cpp/.getNumInputs (cpp/.-instance (cpp/* (cpp/.get p))))))
+(defn processor-outputs [processor]
+  (let [p (cpp/cfaust.get_processor processor)]
+    (cpp/.getNumOutputs (cpp/.-instance (cpp/* (cpp/.get p))))))
+(defn compiles "How many times libfaust has compiled a graph." [] (cpp/.load cpp/cfaust.compile_count))
 (defn live-code
   "How many pieces of compiled code exist, in use or cached."
   []
-  (cpp/cfaust.live_code_count))
+  (cpp/.load cpp/cfaust.live_codes))
 (defn copy
   "A new processor with fresh state that shares the code of `processor`, or nil
   if that was freed."

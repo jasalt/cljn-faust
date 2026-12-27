@@ -21,7 +21,7 @@
 
 (defn stop-audio! [] (cpp/cfaust.stop_audio) nil)
 
-(def slot-count (cpp/cfaust.slots))
+(def slot-count cpp/cfaust.slot_count)
 
 (defn play!
   "Crossfades a slot to a fresh instance of a processor. Parameters set with `ctl!`
@@ -86,7 +86,7 @@
     (cpp/cfaust.set_loop slot p)
     nil))
 (defn set-tempo! "Beats per minute, 120 at first." [bpm] (cpp/cfaust.set_tempo (double bpm)) bpm)
-(defn beat "Beats since audio first ran. Loops of n beats start at multiples of n." [] (cpp/cfaust.current_beat))
+(defn beat "Beats since audio first ran. Loops of n beats start at multiples of n." [] (cpp/.load (cpp/.-beat_now cpp/cfaust.eng)))
 
 (defn route!
   "Sends a slot's output to the input of slot `to` instead of the main mix. With
@@ -133,18 +133,19 @@
 (defn params
   "Parameters of the newest sound in a slot, all read at one moment."
   [slot]
-  (let [l (cpp/cfaust.list_params slot)
-        n (cpp/cfaust.param_count l)]
+  (let [snapshot (cpp/cfaust.list_params slot)
+        n (cpp/.size snapshot)]
     (loop [i 0 r []]
       (if (= i n)
         r
-        (recur (inc i)
-               (conj r {:path (cpp/cfaust.param_path l i)
-                        :value (cpp/cfaust.param_number l i 0)
-                        :default (cpp/cfaust.param_number l i 1)
-                        :min (cpp/cfaust.param_number l i 2)
-                        :max (cpp/cfaust.param_number l i 3)
-                        :step (cpp/cfaust.param_number l i 4)}))))))
+        (let [p (cpp/.at snapshot i)]
+          (recur (inc i)
+                 (conj r {:path (str (cpp/.-path p))
+                          :value (cpp/.-value p)
+                          :default (cpp/.-initial p)
+                          :min (cpp/.-minimum p)
+                          :max (cpp/.-maximum p)
+                          :step (cpp/.-step p)})))))))
 
 (defn scope
   "The latest n samples of the output, at most 4096, oldest first. Works while
@@ -152,7 +153,7 @@
   [n]
   (let [s (cpp/cfaust.scope n)]
     (loop [i 0 r (transient [])]
-      (if (= i n) (persistent! r) (recur (inc i) (conj! r (cpp/cfaust.sample_at s i)))))))
+      (if (= i n) (persistent! r) (recur (inc i) (conj! r (cpp/.at s i)))))))
 
 (defn record!
   "Starts writing the output to a stereo WAV file of 32-bit floats, replacing
@@ -169,7 +170,7 @@
     {:path (cpp/cfaust.recording_path)
      :frames frames
      :seconds (/ (double frames) (cpp/cfaust.recording_rate))
-     :dropped-frames (cpp/cfaust.recording_dropped)}))
+     :dropped-frames (cpp/.load (cpp/.-dropped cpp/cfaust.tape))}))
 
 (defn collect!
   "Frees replaced voices; returns how many. `play!` does this too."
@@ -184,12 +185,12 @@
    (mapv (fn [c] (mapv (fn [i] (cpp/cfaust.captured_at c i)) (range frames))) [0 1])))
 
 (defn stats []
-  {:blocks (cpp/cfaust.stat_blocks)
-   :xruns (cpp/cfaust.stat_xruns)
-   :swaps (cpp/cfaust.stat_swaps)
-   :bad-samples (cpp/cfaust.stat_bad_samples)
-   :max-block-ms (cpp/cfaust.stat_max_block_ms)
-   :live-voices (cpp/cfaust.stat_live_voices)
-   :audio-thread-frees (cpp/cfaust.stat_audio_thread_frees)})
+  {:blocks (cpp/.load (cpp/.-blocks cpp/cfaust.eng))
+   :xruns (cpp/.load (cpp/.-xruns cpp/cfaust.eng))
+   :swaps (cpp/.load (cpp/.-swaps cpp/cfaust.eng))
+   :bad-samples (cpp/.load (cpp/.-bad_samples cpp/cfaust.eng))
+   :max-block-ms (* 1.0e-6 (cpp/.load (cpp/.-max_block_ns cpp/cfaust.eng)))
+   :live-voices (cpp/.load cpp/cfaust.live_voices)
+   :audio-thread-frees (cpp/.load cpp/cfaust.audio_thread_frees)})
 
 (defn reset-stats! [] (cpp/cfaust.reset_stats) nil)

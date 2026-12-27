@@ -37,6 +37,13 @@
   (play-graph! (slider "a" 0.25) [:+ (slider "b" 0.5) [:button "gate"]])
   (check "defaults" (every? true? (map close? [0.25 0.5] (level))))
   (check "params lists them" (= ["a" "b" "gate"] (sort (map :path (e/params 0)))))
+  (let [snapshot (e/params 0)
+        a (first (filter #(= "a" (:path %)) snapshot))]
+    (e/ctl! 0 :a 0.5)
+    (check "snapshot owns the original value and all slider metadata"
+           (and (= "a" (:path a))
+                (every? true? (map close? [0.25 0.25 0 1 0.001]
+                                   (map a [:value :default :min :max :step]))))))
   (let [n (s/compiles)]
     (check "keyword, string and integer values" (= {:a 0.75 "gate" 1.0} (e/ctl! 0 :a 0.75 "gate" 0 "gate" 1)))
     (check "ctl! is heard" (every? true? (map close? [0.75 1.0] (level))))

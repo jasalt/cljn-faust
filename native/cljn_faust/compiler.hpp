@@ -34,7 +34,6 @@ namespace cfaust
   // ---- processors -------------------------------------------------------------
 
   inline std::atomic<int> live_codes{ 0 };
-  inline int live_code_count() { return live_codes.load(); }
 
   // Compiled code: one libfaust factory. Shared by every instance made from it.
   struct code
@@ -129,10 +128,6 @@ namespace cfaust
     return add_processor(std::make_shared<processor>(std::move(c)));
   }
 
-  inline int processor_inputs(long long id) { return get_processor(id)->instance->getNumInputs(); }
-  inline int processor_outputs(long long id) { return get_processor(id)->instance->getNumOutputs(); }
-  inline void init_processor(long long id, int sr) { get_processor(id)->instance->init(sr); }
-
   // ---- session ----------------------------------------------------------------
 
   struct session_state
@@ -213,7 +208,6 @@ namespace cfaust
   }
 
   inline std::atomic<long long> compile_count{ 0 };
-  inline long long compiles() { return compile_count.load(); }
 
   // Compiles to a new processor and returns its id.
   inline long long compile_box(long long h, bool interpreter)

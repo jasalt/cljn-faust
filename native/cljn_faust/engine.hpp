@@ -550,7 +550,6 @@ namespace cfaust
     if(i < 0 || i >= slot_count) throw std::runtime_error("no such slot");
     return eng.slots[i];
   }
-  inline int slots() { return slot_count; }
 
   inline void set_loop_locked(slot &s, pattern p)
   {
@@ -678,7 +677,6 @@ namespace cfaust
     if(!(bpm >= 1 && bpm <= 1000)) throw std::runtime_error("tempo must be 1 to 1000 beats per minute");
     eng.tempo.store(bpm);
   }
-  inline double current_beat() { return eng.beat_now.load(); }
 
   // ---- parameters of a slot's newest voice -----------------------------------------
 
@@ -706,7 +704,7 @@ namespace cfaust
   struct param_info
   {
     std::string path;
-    double numbers[5]; // value, default, lowest, highest, step
+    double value, initial, minimum, maximum, step;
   };
   using param_list = std::vector<param_info>;
   inline param_list list_params(int slot)
@@ -716,12 +714,9 @@ namespace cfaust
     param_list r;
     if(v)
       for(param const *p : v->shared_params())
-        r.push_back({ p->path, { p->value.load(std::memory_order_relaxed), p->init, p->lo, p->hi, p->step } });
+        r.push_back({ p->path, p->value.load(std::memory_order_relaxed), p->init, p->lo, p->hi, p->step });
     return r;
   }
-  inline int param_count(param_list const &l) { return int(l.size()); }
-  inline std::string param_path(param_list const &l, int i) { return l.at(size_t(i)).path; }
-  inline double param_number(param_list const &l, int i, int field) { return l.at(size_t(i)).numbers[field]; }
 
   inline void set_gain(double g)
   {
@@ -825,7 +820,6 @@ namespace cfaust
   }
   inline std::string recording_path() { std::lock_guard<std::mutex> const r{ tape.control }; return tape.path; }
   inline int recording_rate() { std::lock_guard<std::mutex> const r{ tape.control }; return tape.rate; }
-  inline long long recording_dropped() { return tape.dropped.load(); }
 
   // The latest n samples of the output, oldest first. Never waits for audio.
   using samples = std::vector<float>;
@@ -837,7 +831,6 @@ namespace cfaust
     for(int i = 0; i < n; ++i) r[size_t(i)] = eng.scope[(from + unsigned(i)) % engine::scope_size].load(std::memory_order_relaxed);
     return r;
   }
-  inline double sample_at(samples const &s, int i) { return s.at(size_t(i)); }
 
   inline double captured_at(int channel, int frame)
   {
@@ -847,13 +840,6 @@ namespace cfaust
     return eng.captured[size_t(frame) * 2 + channel];
   }
 
-  inline long long stat_blocks() { return eng.blocks.load(); }
-  inline long long stat_xruns() { return eng.xruns.load(); }
-  inline long long stat_swaps() { return eng.swaps.load(); }
-  inline long long stat_bad_samples() { return eng.bad_samples.load(); }
-  inline double stat_max_block_ms() { return double(eng.max_block_ns.load()) * 1e-6; }
-  inline int stat_live_voices() { return live_voices.load(); }
-  inline int stat_audio_thread_frees() { return audio_thread_frees.load(); }
   inline void reset_stats()
   {
     for(auto *c : { &eng.blocks, &eng.xruns, &eng.swaps, &eng.bad_samples, &eng.max_block_ns }) c->store(0);

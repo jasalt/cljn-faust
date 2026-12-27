@@ -24,6 +24,9 @@
     (check "arity" (= [1 1] [(s/processor-inputs p) (s/processor-outputs p)]))
     (check "gain renders after its session ended" (every? #(close? 0.25 %) (first (s/render p 300 1.0))))
     (check "free" (and (s/free! p) (zero? (s/live-code))))
+    (check "DSP member calls reject a freed processor"
+           (every? #(re-find #"no such processor" (or (error-of %) ""))
+                   [#(s/processor-inputs p) #(s/processor-outputs p) #(s/init! p 48000)]))
     (check "second free is harmless" (not (s/free! p)))
     (check "freed processor can't be used" (some? (error-of #(s/render p 1 1.0)))))
 

@@ -20,7 +20,7 @@
 
 (defn play-graph! [& outputs]
   (let [p (l/compile-graph {:inputs [] :outputs (vec outputs)})]
-    (e/play! p)
+    (e/play! 0 p)
     (s/free! p)))
 
 (defn level "Settled [left right] output." [] (mapv last (e/capture 1200)))
@@ -30,21 +30,21 @@
 (defn -main [& _]
   (e/set-gain! 1.0)
   (e/set-fade! 5)
-  (check "ctl! with nothing playing is an error" (re-find #"nothing" (or (error-of #(e/ctl! :a 1)) "")))
+  (check "ctl! with nothing playing is an error" (re-find #"nothing" (or (error-of #(e/ctl! 0 :a 1)) "")))
   (play-graph! (slider "a" 0.25) [:+ (slider "b" 0.5) [:button "gate"]])
   (check "defaults" (every? true? (map close? [0.25 0.5] (level))))
-  (check "params lists them" (= ["a" "b" "gate"] (sort (map :path (e/params)))))
+  (check "params lists them" (= ["a" "b" "gate"] (sort (map :path (e/params 0)))))
   (let [n (s/compiles)]
-    (check "keyword, string and integer values" (= {:a 0.75 "gate" 1.0} (e/ctl! :a 0.75 "gate" 0 "gate" 1)))
+    (check "keyword, string and integer values" (= {:a 0.75 "gate" 1.0} (e/ctl! 0 :a 0.75 "gate" 0 "gate" 1)))
     (check "ctl! is heard" (every? true? (map close? [0.75 1.0] (level))))
-    (check "values are clamped" (= {:a 1.0} (e/ctl! :a 7)))
-    (e/ctl! :a 0.75 :gate 0)
+    (check "values are clamped" (= {:a 1.0} (e/ctl! 0 :a 7)))
+    (e/ctl! 0 :a 0.75 :gate 0)
     (check "ctl! never compiles" (= n (s/compiles))))
   (check "unknown name lists the known ones"
-         (let [m (or (error-of #(e/ctl! :a 0.1 :nope 1)) "")] (and (re-find #"nope" m) (re-find #"gate" m))))
+         (let [m (or (error-of #(e/ctl! 0 :a 0.1 :nope 1)) "")] (and (re-find #"nope" m) (re-find #"gate" m))))
   (check "and nothing was changed" (close? 0.75 (first (level))))
   (check "bad values are errors"
-         (and (error-of #(e/ctl! :a "x")) (error-of #(e/ctl! :a)) (error-of #(e/ctl! :a ##NaN))))
+         (and (error-of #(e/ctl! 0 :a "x")) (error-of #(e/ctl! 0 :a)) (error-of #(e/ctl! 0 :a ##NaN))))
 
   (play-graph! (slider "a" 0.1) (slider "b" 0.6))
   (check "a set value survives a swap, an untouched one takes the new default"
@@ -53,17 +53,17 @@
   (check "a carried value is clamped to the new range" (close? 0.5 (first (level))))
 
   (play-graph! (slider "h:x/amp" 0.1) (slider "h:y/amp" 0.2))
-  (check "same label in two groups is ambiguous" (re-find #"ambiguous" (or (error-of #(e/ctl! :amp 1)) "")))
-  (check "paths pick one" (do (e/ctl! "x/amp" 0.9) (every? true? (map close? [0.9 0.2] (level)))))
+  (check "same label in two groups is ambiguous" (re-find #"ambiguous" (or (error-of #(e/ctl! 0 :amp 1)) "")))
+  (check "paths pick one" (do (e/ctl! 0 "x/amp" 0.9) (every? true? (map close? [0.9 0.2] (level)))))
   (play-graph! (slider "h:only/amp" 0.1))
-  (check "a single group keeps its name in the path" (= ["only/amp"] (mapv :path (e/params))))
+  (check "a single group keeps its name in the path" (= ["only/amp"] (mapv :path (e/params 0))))
 
   ;; Real time: parameter changes while swapping
   (play-graph! (slider "a" 0.1))
   (e/reset-stats!)
   (e/start-audio! :null 48000 256)
   (dotimes [k 10]
-    (dotimes [j 200] (e/ctl! :a (* j 0.005)))
+    (dotimes [j 200] (e/ctl! 0 :a (* j 0.005)))
     (play-graph! [:* (+ 0.1 (* k 0.01)) (slider "a" 0.1)])
     (cpp/cfaust_test.sleep_ms 20))
   (e/stop-audio!)

@@ -1,13 +1,14 @@
-// Stereo audio engine that swaps compiled processors while playing.
+// Stereo audio engine: a fixed number of slots, mixed together. Each slot plays
+// one compiled processor and can swap it while playing.
 //
 // Adapted from ../jank-synth/native/jank_synth/engine.hpp. Clojure never runs
 // on the audio thread, and the audio thread never allocates, frees, locks or
-// compiles. The control side hands over a voice through `pending`; the audio
-// side crossfades to it and hands the old one back through `retired`.
+// compiles. The control side hands a slot a new voice through `pending`; the
+// audio side crossfades to it and hands the old one back through `retired`.
 //
 // A swap that arrives during a crossfade waits for it to finish, and the
-// newest waiting voice wins. So at most one voice needs retiring at a time,
-// and if the queue is full it simply stays put until there is room.
+// newest waiting voice wins. So each slot has at most one voice to retire, and
+// if the queue is full it simply stays put until there is room.
 #pragma once
 
 #include <cljn_faust/compiler.hpp>
@@ -31,6 +32,7 @@
 namespace cfaust
 {
   constexpr int max_block = 256;
+  constexpr int slot_count = 16;
 
   // Flushes denormals to zero for the current scope: decaying filters and
   // reverbs otherwise get very slow near silence.
@@ -158,24 +160,75 @@ namespace cfaust
     }
   };
 
+  struct slot
+  {
+    std::atomic<voice *> pending{ nullptr };
+
+    // Audio side (control side while no driver runs)
+    voice *current{ nullptr }, *fading{ nullptr };
+    int fade_pos{ 0 }, fade_len{ 0 };
+
+    // Control side: the last voice handed over, pending or current, so alive
+    voice *newest{ nullptr };
+
+    // Returns true if a new voice took over.
+    bool next_voice(retire_queue &retired, int fade_frames)
+    {
+      if(fade_pos < fade_len) return false;
+      if(fading)
+      {
+        if(!retired.push(fading)) return false;
+        fading = nullptr;
+      }
+      voice *v = pending.exchange(nullptr, std::memory_order_acq_rel);
+      if(!v) return false;
+      fading = current; // may be null: then this is a fade-in
+      current = v;
+      fade_pos = 0;
+      fade_len = std::max(1, fade_frames);
+      return true;
+    }
+
+    // Adds n <= max_block frames of interleaved stereo. Returns the number of
+    // NaN or infinite samples, which are left out.
+    int mix_into(float *o, int n)
+    {
+      if(!current) return 0;
+      bool const mixing = fade_pos < fade_len;
+      current->compute(n);
+      if(mixing && fading) fading->compute(n);
+      int bad = 0;
+      for(int i = 0; i < n; ++i)
+      {
+        float const x = fade_pos < fade_len ? float(++fade_pos) / float(fade_len) : 1.0f;
+        for(int c = 0; c < 2; ++c, ++o)
+        {
+          float s = current->sample(c, i) * x;
+          if(mixing && fading) s += fading->sample(c, i) * (1.0f - x);
+          if(std::isfinite(s)) *o += s;
+          else ++bad;
+        }
+      }
+      return bad;
+    }
+  };
+
   enum class driver_kind { none, null, portaudio };
 
   struct engine
   {
     // Shared
-    std::atomic<voice *> pending{ nullptr };
+    slot slots[slot_count];
     retire_queue retired;
     std::atomic<float> gain{ 0.5f };
     std::atomic<int> fade_frames{ 960 };
     std::atomic<long long> blocks{ 0 }, xruns{ 0 }, swaps{ 0 }, max_block_ns{ 0 }, bad_samples{ 0 };
 
     // Audio side (control side while no driver runs)
-    voice *current{ nullptr }, *fading{ nullptr };
-    int fade_pos{ 0 }, fade_len{ 0 };
     float last_gain{ 0.5f };
+    float mix[max_block * 2]{};
 
     // Control side, guarded by `control`
-    voice *newest{ nullptr }; // last one handed over: pending or current, so alive
     std::mutex control;
     driver_kind driver{ driver_kind::none };
     int sr{ 48000 };
@@ -186,53 +239,29 @@ namespace cfaust
 
     ~engine();
 
-    void next_voice()
-    {
-      if(fade_pos < fade_len) return;
-      if(fading)
-      {
-        if(!retired.push(fading)) return;
-        fading = nullptr;
-      }
-      if(voice *v = pending.exchange(nullptr, std::memory_order_acq_rel))
-      {
-        fading = current; // may be null: then this is a fade-in
-        current = v;
-        fade_pos = 0;
-        fade_len = std::max(1, fade_frames.load(std::memory_order_relaxed));
-        swaps.fetch_add(1, std::memory_order_relaxed);
-      }
-    }
-
     // Renders n frames of interleaved stereo.
     void render(float *o, int n)
     {
       auto const t0 = std::chrono::steady_clock::now();
       flush_denormals const ftz;
-      int const total = n;
       float g = last_gain;
       float const target = gain.load(std::memory_order_relaxed);
-      float const step = total > 0 ? (target - g) / float(total) : 0.0f;
+      float const step = n > 0 ? (target - g) / float(n) : 0.0f;
+      int const fade = fade_frames.load(std::memory_order_relaxed);
       long long bad = 0;
       while(n > 0)
       {
-        next_voice();
         int const m = std::min(n, max_block);
-        bool const mixing = fade_pos < fade_len;
-        if(current) current->compute(m);
-        if(mixing && fading) fading->compute(m);
+        std::fill(mix, mix + m * 2, 0.0f);
+        for(slot &s : slots)
+        {
+          if(s.next_voice(retired, fade)) swaps.fetch_add(1, std::memory_order_relaxed);
+          bad += s.mix_into(mix, m);
+        }
         for(int i = 0; i < m; ++i)
         {
           g += step;
-          float const x = fade_pos < fade_len ? float(++fade_pos) / float(fade_len) : 1.0f;
-          for(int c = 0; c < 2; ++c)
-          {
-            float s = current ? current->sample(c, i) * x : 0.0f;
-            if(mixing && fading) s += fading->sample(c, i) * (1.0f - x);
-            s *= g;
-            if(!std::isfinite(s)) { s = 0.0f; ++bad; }
-            *o++ = std::clamp(s, -1.0f, 1.0f);
-          }
+          for(int c = 0; c < 2; ++c) *o++ = std::clamp(mix[i * 2 + c] * g, -1.0f, 1.0f);
         }
         n -= m;
       }
@@ -276,8 +305,9 @@ namespace cfaust
       if(new_sr <= 0) throw std::runtime_error("sample rate must be positive");
       if(new_sr == sr) return;
       sr = new_sr;
-      for(voice *v : { current, fading, pending.load() })
-        if(v && v->instance) v->instance->init(sr);
+      for(slot &s : slots)
+        for(voice *v : { s.current, s.fading, s.pending.load() })
+          if(v && v->instance) v->instance->init(sr);
     }
   };
 
@@ -287,65 +317,79 @@ namespace cfaust
   {
     std::lock_guard<std::mutex> const l{ control };
     stop_locked();
-    delete pending.exchange(nullptr);
-    delete fading;
-    delete current;
+    for(slot &s : slots)
+    {
+      delete s.pending.exchange(nullptr);
+      delete s.fading;
+      delete s.current;
+    }
   }
 
   // ---- control API (any thread but the audio thread) ----------------------------
 
-  inline void hand_over(code_ref c)
+  inline slot &slot_at(int i)
+  {
+    if(i < 0 || i >= slot_count) throw std::runtime_error("no such slot");
+    return eng.slots[i];
+  }
+  inline int slots() { return slot_count; }
+
+  inline void hand_over(int i, code_ref c)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
+    slot &s = slot_at(i);
     voice *v = new voice{ std::move(c), eng.sr };
-    if(eng.newest) v->carry_params(*eng.newest);
-    eng.newest = v;
+    if(s.newest) v->carry_params(*s.newest);
+    s.newest = v;
     // A pending voice the audio side never took is still ours to free.
-    delete eng.pending.exchange(v, std::memory_order_acq_rel);
+    delete s.pending.exchange(v, std::memory_order_acq_rel);
     eng.collect_locked();
   }
-  inline void play_processor(long long id) { hand_over(get_processor(id)->owner); }
-  inline void play_silence() { hand_over(nullptr); }
+  inline void play_processor(int i, long long id) { hand_over(i, get_processor(id)->owner); }
+  inline void play_silence(int i) { hand_over(i, nullptr); }
 
   inline int collect() { std::lock_guard<std::mutex> const l{ eng.control }; return eng.collect_locked(); }
 
-  // ---- parameters of the newest voice ---------------------------------------------
+  // ---- parameters of a slot's newest voice -----------------------------------------
 
-  inline std::vector<param *> newest_params(std::string const &name)
+  inline std::vector<param *> newest_params(int slot, std::string const &name)
   {
-    if(!eng.newest) throw std::runtime_error("nothing is playing");
-    return eng.newest->find_params(name);
+    voice *v = slot_at(slot).newest;
+    if(!v) throw std::runtime_error("nothing is playing");
+    return v->find_params(name);
   }
-  inline void check_param(std::string const &name)
+  inline void check_param(int slot, std::string const &name)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
-    newest_params(name);
+    newest_params(slot, name);
   }
   // Clamps to the parameter's range and returns the value used.
-  inline double set_param(std::string const &name, double v)
+  inline double set_param(int slot, std::string const &name, double v)
   {
     if(!std::isfinite(v)) throw std::runtime_error("parameter values must be finite");
     std::lock_guard<std::mutex> const l{ eng.control };
     double used = v;
-    for(auto *p : newest_params(name)) used = p->set(float(v));
+    for(auto *p : newest_params(slot, name)) used = p->set(float(v));
     return used;
   }
-  inline int param_count()
+  inline int param_count(int slot)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
-    return eng.newest ? int(eng.newest->params.size()) : 0;
+    voice *v = slot_at(slot).newest;
+    return v ? int(v->params.size()) : 0;
   }
-  inline param const &param_at(int i) // caller holds `control`
+  inline param const &param_at(int slot, int i) // caller holds `control`
   {
-    if(!eng.newest || i < 0 || size_t(i) >= eng.newest->params.size()) throw std::runtime_error("no such parameter");
-    return *eng.newest->params[i];
+    voice *v = slot_at(slot).newest;
+    if(!v || i < 0 || size_t(i) >= v->params.size()) throw std::runtime_error("no such parameter");
+    return *v->params[i];
   }
-  inline std::string param_path(int i) { std::lock_guard<std::mutex> const l{ eng.control }; return param_at(i).path; }
+  inline std::string param_path(int slot, int i) { std::lock_guard<std::mutex> const l{ eng.control }; return param_at(slot, i).path; }
   // field: 0 value, 1 default, 2 lowest, 3 highest, 4 step
-  inline double param_number(int i, int field)
+  inline double param_number(int slot, int i, int field)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
-    param const &p = param_at(i);
+    param const &p = param_at(slot, i);
     switch(field)
     {
       case 0: return p.value.load(std::memory_order_relaxed);

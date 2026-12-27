@@ -54,10 +54,10 @@
   ;; Evicting a sound that is playing
   (e/set-gain! 1.0)
   (e/set-fade! 1)
-  (let [p (c/compile-graph (const 0.7))] (e/play! p) (s/free! p))
+  (let [p (c/compile-graph (const 0.7))] (e/play! 0 p) (s/free! p))
   (c/clear!)
   (check "an evicted sound keeps playing" (and (= 1 (s/live-code)) (close? 0.7 (last (first (e/capture 600))))))
-  (e/silence!)
+  (e/silence! 0)
   (e/capture 600)
   (e/collect!)
   (check "and is freed when it stops" (zero? (s/live-code)))

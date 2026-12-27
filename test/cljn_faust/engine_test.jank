@@ -23,7 +23,7 @@
   "Compiles, plays and drops the id: the engine keeps what it needs."
   [& outputs]
   (let [p (l/compile-graph {:inputs [] :outputs (vec outputs)})]
-    (e/play! p)
+    (e/play! 0 p)
     (s/free! p)))
 
 (defn max-step [xs] (reduce max 0.0 (map (fn [a b] (abs (- a b))) xs (rest xs))))
@@ -58,7 +58,17 @@
   (play-graph! [:sqrt [:slider "z" -1 -1 1 1]])
   (let [[l _] (e/capture 1200)]
     (check "NaN never reaches the output" (and (zero? (last l)) (pos? (:bad-samples (e/stats))))))
-  (e/silence!)
+  ;; Slots
+  (let [p (l/compile-graph {:inputs [] :outputs [0.25]})]
+    (e/play! 1 p)
+    (e/play! 2 p)
+    (s/free! p))
+  (check "slots are mixed, and one slot's NaN doesn't mute the others" (close? 0.5 (last (first (e/capture 1200)))))
+  (e/silence! 1)
+  (check "stopping one slot leaves the other" (close? 0.25 (last (first (e/capture 1200)))))
+  (e/silence! 2)
+  (check "bad slot number is an error" (some? (error-of #(e/silence! e/slot-count))))
+  (e/silence! 0)
   (e/capture 1200)
   (e/collect!)
   (check "silence! releases the code" (zero? (s/live-code)))
@@ -74,7 +84,7 @@
     (dotimes [k swaps]
       (play-graph! (synth k))
       (cpp/cfaust_test.sleep_ms 200))
-    (e/silence!)
+    (e/silence! 0)
     (cpp/cfaust_test.sleep_ms 100)
     (e/stop-audio!)
     (let [st (e/stats)]

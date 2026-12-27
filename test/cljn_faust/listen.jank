@@ -1,8 +1,9 @@
 (ns cljn-faust.listen
   "Listening test on the default sound card, about 40 s. Turn the volume down
-  first. Run: nix develop -c ./dev cljn-faust.listen"
+  first. Run: nix develop -c ./dev cljn-faust.listen [null] [block size, or 256]"
   (:require [cljn-faust.engine :as e]
-            [cljn-faust.synth :refer [defsynth play! ctl! stop!]]))
+            [cljn-faust.synth :refer [defsynth play! ctl! stop!]])
+  (:include "cljn_faust/audio_info.hpp"))
 
 (defn wait [ms] (cpp/jank.runtime.sleep ms))
 
@@ -12,10 +13,15 @@
 
 (defn -main [& args]
   (e/set-gain! 0.5)
-  (e/start-audio! (if (= "null" (first args)) :null :portaudio))
+  (let [null? (= "null" (first args))
+        size (first (if null? (rest args) args))
+        frames (if size (parse-long size) 256)]
+    (e/start-audio! (if null? :null :portaudio) 48000 frames)
+    (println "Asked for blocks of" frames "frames at 48000 Hz"))
   (println "1. Steady 220 Hz tone, both sides, no crackle")
   (play! tone)
   (wait 4000)
+  (println "  " (str (cpp/audio_info.describe)))
   (println "2. Four pitch steps")
   (doseq [f [247 262 294 330]] (ctl! tone :freq f) (wait 700))
   (println "3. 330 Hz left, 440 Hz right")

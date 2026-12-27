@@ -33,6 +33,22 @@ queue, the handover or the recorder ring made it fail each time. Not covered: li
 compiled code (plain C++ sounds stand in), ClojureNative and its garbage collector, PortAudio, and
 changes of sample rate. Only what happens in a run is checked.
 
+## Sound card
+
+`nix develop -c ./dev cljn-faust.listen [block size]`, about 40 s; turn the volume down first. It
+prints the device, sample rate, latency, scheduling of the audio thread, and xruns.
+
+Fedora host, 2026-12-27, default JIT, ALSA device `default`, 48 kHz, one run each:
+
+| Block | xruns | Longest block / budget | Reported latency |
+|---|---|---|---|
+| 64 | 0 | 0.73 / 1.33 ms | 37.3 ms |
+| 256 | 0 | 0.92 / 5.33 ms | 32.0 ms |
+
+The audio thread had no real-time priority (`SCHED_OTHER`). Blocks of 64 frames didn't lower the
+reported latency, so there is no reason to prefer them on this setup. Not yet tested: 128 frames,
+`-O2`, and a heavier load. What was heard wasn't recorded.
+
 ## Runner
 
 - `verify` caches Nix development profiles under `target/verify/`, separately for default and UI,

@@ -1,0 +1,116 @@
+(ns cljn-faust.route-test
+  (:require [cljn-faust.cache :as cache]
+            [cljn-faust.engine :as e]
+            [cljn-faust.session :as s]
+            [cljn-faust.sounds :as x]
+            [cljn-faust.synth :as y :refer [defsynth play! play-poly! note-on! note-off! route! ctl! stop!]]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception x (str (cpp/.what x)))
+       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
+(defn close? ([a b] (close? a b 1.0e-3)) ([a b tol] (< (abs (- a b)) tol)))
+(defn left [n] (first (e/capture n 256)))
+(defn settled [] (last (left 1200)))
+(defn max-step [xs] (reduce max 0.0 (map (fn [a b] (abs (- a b))) xs (rest xs))))
+(defn peak [xs] (reduce max 0.0 (map abs xs)))
+
+;; Constants show directly what goes where.
+(defsynth a [] 0.1)
+(defsynth b [] 0.2)
+(defsynth double-it [] [[:* 2 :left] [:* 2 :right]])
+(defsynth add-tenth [] [[:+ 0.1 :left] [:+ 0.1 :right]])
+(defsynth swap-sides [] [:right :left])
+(defsynth sides [] [0.1 0.3])
+
+(defsynth keys1 [freq 440 gate [0 0 1] gain [0 0 1]]
+  [:* 0.3 gain (x/adsr 0.005 0.05 0.7 0.02 gate) (x/triangle freq)])
+(defsynth room [mix [1 0 1]] (x/reverb 3 mix [:left :right]))
+(defsynth in-poly [note 0 gate [0 0 1]] [:* gate [:/ note 60.0] :left])
+
+(defn -main [& _]
+  (e/set-gain! 1.0)
+  (e/set-fade! 1)
+
+  ;; The effect gets a lower slot than its sources, and later a higher one.
+  (play! double-it) (play! a) (play! b)
+  (check "unrouted: the effect hears nothing" (close? 0.3 (settled)))
+  (route! a double-it)
+  (check "one source through an effect" (close? 0.4 (settled)))
+  (route! b double-it)
+  (check "two sources share it" (close? 0.6 (settled)))
+  (play! add-tenth)
+  (route! double-it add-tenth)
+  (check "chained effects" (close? 0.7 (settled)))
+  (route! a add-tenth)
+  (check "rerouting" (close? 0.6 (settled)))
+  (check "loops are refused" (re-find #"itself" (or (error-of #(route! add-tenth double-it)) "")))
+  (check "and change nothing" (close? 0.6 (settled)))
+  (defsynth b [] 0.05)
+  (check "a redefined synth keeps its route" (close? 0.3 (settled)))
+  (stop! add-tenth)
+  (check "stopping an effect sends its sources to the main mix" (close? 0.2 (settled)))
+  (route! b)
+  (check "route! with one argument goes back to the main mix" (close? 0.15 (settled)))
+  (check "a stopped effect can't be a target" (re-find #"not playing" (or (error-of #(route! a add-tenth)) "")))
+  (route! a double-it)
+  (settled)
+  (stop! a)
+  (play! add-tenth)
+  (check "a new synth in a used slot starts unrouted" (close? 0.15 (settled)))
+  (stop!) (left 1200)
+
+  (play! sides) (play! swap-sides) (route! sides swap-sides)
+  (let [[l r] (e/capture 1200 256)] (check "left and right stay apart" (and (close? 0.3 (last l)) (close? 0.1 (last r)))))
+  (stop!) (left 1200)
+
+  (play! a) (play! double-it) (settled)
+  (route! a double-it)
+  (check "rerouting doesn't click" (< (max-step (left 1200)) 0.002))
+  (play-poly! in-poly 2) (route! a in-poly) (note-on! in-poly 60)
+  (check "a sound played by notes can be an effect" (close? 0.1 (settled)))
+  (stop!) (left 1200)
+
+  ;; What this is for: a tail that outlives its source and edits to it
+  (play! room) (play-poly! keys1 4) (route! keys1 room)
+  (doseq [n [60 64 67]] (note-on! keys1 n))
+  (left 24000)
+  (doseq [n [60 64 67]] (note-off! keys1 n))
+  (left 7200)
+  (check "the source is silent now" (zero? (e/sounding-notes (y/slot-of keys1))))
+  (let [before (peak (left 2400))]
+    (defsynth keys1 [freq 440 gate [0 0 1] gain [0 0 1]]
+      [:* 0.3 gain (x/adsr 0.005 0.05 0.7 0.02 gate) (x/saw freq)])
+    (let [after (peak (left 2400))]
+      (println "     reverb tail before and after the edit:" before after)
+      (check "one reverb serves all notes, and its tail survives redefining the source"
+             (and (> before 0.005) (> after (* 0.7 before))))))
+  (stop!) (left 1200)
+
+  ;; Real time, with routes and sources changing
+  (e/set-fade! 20) (e/set-gain! 0.5) (e/reset-stats!)
+  (e/start-audio! :null 48000 256)
+  (play! room :mix 0.3) (play-poly! keys1 8) (play! double-it)
+  (dotimes [k 60]
+    (note-on! keys1 (+ 50 (mod k 12)))
+    (case (mod k 3) 0 (route! keys1 room) 1 (route! keys1 double-it) 2 (route! keys1))
+    (cpp/cfaust_test.sleep_ms 15)
+    (note-off! keys1 (+ 50 (mod k 12))))
+  (stop!)
+  (cpp/cfaust_test.sleep_ms 50)
+  (e/stop-audio!)
+  (let [st (e/stats)]
+    (println "null driver:" st)
+    (check "60 route changes: no xruns, nothing freed on the audio thread"
+           (and (zero? (:xruns st)) (zero? (:bad-samples st)) (zero? (:audio-thread-frees st)))))
+  (left 1200) (e/collect!) (cache/clear!)
+  (check "no compiled code leaked" (zero? (s/live-code)))
+  (if (zero? @failures)
+    (println "route-test passed")
+    (println "route-test FAILED:" @failures)))

@@ -42,6 +42,15 @@
 (defn notes-off! [slot] (cpp/cfaust.notes_off slot) nil)
 (defn sounding-notes "Notes held or still fading." [slot] (cpp/cfaust.sounding_notes slot))
 
+(defn route!
+  "Sends a slot's output to the input of slot `to` instead of the main mix. With
+  one argument, back to the main mix. Routes can't form a loop."
+  ([slot] (route! slot slot))
+  ([slot to] (cpp/cfaust.set_route slot to) nil))
+(defn route "The slot that a slot feeds, or nil for the main mix." [slot]
+  (let [to (cpp/cfaust.get_route slot)]
+    (when-not (= to slot) to)))
+
 (defn silence! "Fades a slot out." [slot] (cpp/cfaust.play_silence slot) nil)
 (defn set-gain! [gain] (cpp/cfaust.set_gain gain) gain)
 (defn set-fade! "Crossfade time in ms." [ms] (cpp/cfaust.set_fade_ms ms) ms)

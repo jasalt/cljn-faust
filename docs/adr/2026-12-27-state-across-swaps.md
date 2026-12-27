@@ -40,7 +40,7 @@ ahead. It may become an option (cljn-faust task "Optional warm-up before a swap"
 ## Consequences
 
 - Editing a sound with a long echo or reverb makes its tail drop out and build up again. Keeping
-  effects in a separate synth would avoid that, but synths can't feed each other yet.
+  effects in a separate synth avoids that; see [effect-routes](2026-12-27-effect-routes.md).
 - Slow cycles start over on every edit.
 
 Not tested: listening, sounds played by notes, large edits.

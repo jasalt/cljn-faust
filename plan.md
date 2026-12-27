@@ -145,10 +145,7 @@ than real time. 1000 recompiles while playing gave no xruns, a worst block of 0.
 
 ## 7. Decisions still open
 
-1. Whether synths can feed each other, so that an echo or reverb is shared by notes and outlives
-   edits. Both the [polyphony](docs/adr/2026-12-27-polyphony.md) and
-   [swap](docs/adr/2026-12-27-state-across-swaps.md) decisions run into this.
-2. Whether the CLAP plugin reuses the `../jank-synth` code. Standalone programs are settled in the
+1. Whether the CLAP plugin reuses the `../jank-synth` code. Standalone programs are settled in the
    [export ADR](docs/adr/2026-12-27-cpp-export.md).
 
 Each becomes an ADR when its task closes.

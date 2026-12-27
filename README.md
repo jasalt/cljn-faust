@@ -43,6 +43,17 @@ For notes, give the sound a `gate`, and a `freq` or `note`:
 (note-off! keys 60)
 ```
 
+An effect can be a synth of its own, shared by others. Its echoes go on while you edit them:
+
+```clojure
+(require '[cljn-faust.synth :refer [route!]])
+
+(defsynth room [mix [0.3 0 1]] (x/reverb 3 mix [:left :right]))
+
+(play! room)
+(route! keys room)
+```
+
 `src/cljn_faust/sounds.jank` has ready-made oscillators, filters, envelopes and effects, and
 `examples/example_synths.jank` three synths built from them (`./dev example-synths` plays them).
 `src/cljn_faust/graph.jank` lists the expressions underneath. `[:faust "..." args]` reaches the

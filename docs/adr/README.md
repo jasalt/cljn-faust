@@ -16,6 +16,7 @@
 | [polyphony](2026-12-27-polyphony.md) | Accepted | Own voice handling with a note queue, not `mydsp_poly` |
 | [state-across-swaps](2026-12-27-state-across-swaps.md) | Accepted | Restart with a 20 ms fade; no state copying |
 | [cpp-export](2026-12-27-cpp-export.md) | Accepted | One C++ file that renders a WAV; own small base classes |
+| [effect-routes](2026-12-27-effect-routes.md) | Accepted | `route!` feeds synths into effect synths; no loops |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is
 tracked in beads (`bd ready`), not here.

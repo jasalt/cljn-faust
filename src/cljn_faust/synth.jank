@@ -26,9 +26,11 @@
     [:slider label spec -1000000 1000000 0.001]))
 
 (defn outputs
-  "A body gives one expression, or a vector of them, one per output."
+  "A body gives one expression, or a vector of them, one per output. :left and
+  :right are inputs, not operators, so [:left :right] is two outputs."
   [body]
-  (if (and (vector? body) (not (keyword? (first body)))) body [body]))
+  (if (and (vector? body) (or (not (keyword? (first body)))
+                             (contains? #{:left :right} (first body)))) body [body]))
 
 (defn load!
   "Compiles a graph and plays it in a slot; voices is nil or a number of notes."
@@ -45,7 +47,7 @@
   "Makes a synth. If one of this name is playing and the graph has changed,
   swaps it; if the new graph is bad, throws and the old sound goes on."
   [name body]
-  (let [g (graph/check {:inputs [] :outputs (outputs body)})
+  (let [g (graph/check {:inputs [:left :right] :outputs (outputs body)})
         synth {:name name :graph g}
         entry (get @playing name)]
     (when (and entry (not= (:key entry) (graph/graph-key g)))
@@ -55,7 +57,8 @@
 
 (defmacro defsynth
   "(defsynth name [param spec ...] body). A spec is a start value or
-  [start lowest highest step?]. In the body, each param is a live control."
+  [start lowest highest step?]. In the body, each param is a live control, and
+  :left and :right are what other synths send with route!, else silence."
   [name params & body]
   (when (or (not (vector? params)) (odd? (count params)) (not (every? symbol? (take-nth 2 params))))
     (throw (ex-info "defsynth needs a vector of parameter names and start values" {:params params})))
@@ -82,10 +85,12 @@
 (defn start!
   [synth voices kvs]
   (let [n (:name synth)
+        new? (nil? (get @playing n))
         entry {:slot (or (:slot (get @playing n)) (free-slot @playing))
                :key (graph/graph-key (:graph synth))
                :voices voices}]
     (load! (:slot entry) (:graph synth) voices)
+    (when new? (engine/route! (:slot entry))) ; the slot's last user may have left a route
     (swap! playing assoc n entry)
     (when (seq kvs) (apply ctl! synth kvs))
     synth))
@@ -115,11 +120,28 @@
 (defn note-off! "Releases a note." [synth pitch] (engine/note-off! (slot-of synth) pitch))
 (defn notes-off! "Releases all notes of a synth." [synth] (engine/notes-off! (slot-of synth)))
 
+(defn route!
+  "Sends a synth's sound into `effect`, a playing synth whose body uses :left and
+  :right, instead of the main mix. With one argument, back to the main mix.
+  Several synths can share an effect, and effects can be chained, not looped.
+
+    (defsynth room [mix [0.3 0 1]] (sounds/reverb 3 mix [:left :right]))
+    (play! room)
+    (route! bass room)
+
+  The effect goes on, with its echoes, while its sources change or stop."
+  ([synth] (engine/route! (slot-of synth)))
+  ([synth effect] (engine/route! (slot-of synth) (slot-of effect))))
+
 (defn stop!
-  "Fades a synth out. With no argument, stops all. Harmless if not playing."
+  "Fades a synth out. With no argument, stops all. Harmless if not playing.
+  Synths routed to it go back to the main mix."
   ([] (doseq [n (keys @playing)] (stop! {:name n})))
   ([synth]
    (when-let [entry (get @playing (:name synth))]
+     (doseq [other (vals @playing)]
+       (when (= (:slot entry) (engine/route (:slot other)))
+         (engine/route! (:slot other))))
      (engine/silence! (:slot entry))
      (swap! playing dissoc (:name synth))
      nil)))

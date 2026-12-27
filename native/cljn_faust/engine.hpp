@@ -21,6 +21,7 @@
 #include <cmath>
 #include <mutex>
 #include <stdexcept>
+#include <cstdint>
 #include <string>
 #include <thread>
 #include <utility>
@@ -122,7 +123,7 @@ namespace cfaust
     bool poly{ false };
     int sr;
     std::vector<std::vector<float>> in, out, one;
-    std::vector<float *> ip, op, onep, tail;
+    std::vector<float *> ip, op, onep, tail, in_tail;
     std::vector<std::unique_ptr<param>> params;
     std::vector<role> roles;
     note_queue notes;
@@ -164,6 +165,7 @@ namespace cfaust
         for(auto &v : out) op.push_back(v.data());
         for(auto &v : one) onep.push_back(v.data());
         tail.resize(one.size());
+        in_tail.resize(in.size());
       }
       ++live_voices;
     }
@@ -262,7 +264,8 @@ namespace cfaust
       write_zones(p, p.state == player::held ? 1.0f : 0.0f);
       if(from == n) return;
       for(size_t c = 0; c < one.size(); ++c) tail[c] = one[c].data() + from;
-      p.instance->compute(n - from, ip.data(), tail.data());
+      for(size_t c = 0; c < in.size(); ++c) in_tail[c] = in[c].data() + from;
+      p.instance->compute(n - from, in_tail.data(), tail.data());
       float peak = 0;
       for(size_t c = 0; c < one.size(); ++c)
         for(int i = from; i < n; ++i)
@@ -342,6 +345,13 @@ namespace cfaust
       return r;
     }
 
+    // Interleaved stereo; inputs beyond the second stay silent.
+    void set_input(float const *stereo, int n)
+    {
+      for(size_t c = 0; c < in.size() && c < 2; ++c)
+        for(int i = 0; i < n; ++i) in[c][i] = stereo[i * 2 + c];
+    }
+
     // Mono goes to both sides; channels beyond the second are dropped.
     float sample(int channel, int i) const
     {
@@ -409,14 +419,19 @@ namespace cfaust
       return true;
     }
 
-    // Adds n <= max_block frames of interleaved stereo. Returns the number of
-    // NaN or infinite samples, which are left out.
-    int mix_into(float *o, int n)
+    // Adds n <= max_block frames of interleaved stereo, with a gain going from
+    // g0 to g1. Returns the number of NaN or infinite samples, which are left out.
+    int mix_into(float *o, int n, float const *input, float g0, float g1)
     {
       if(!current) return 0;
       bool const mixing = fade_pos < fade_len;
+      current->set_input(input, n);
       current->compute(n);
-      if(mixing && fading) fading->compute(n);
+      if(mixing && fading)
+      {
+        fading->set_input(input, n);
+        fading->compute(n);
+      }
       int bad = std::exchange(current->bad, 0);
       for(int i = 0; i < n; ++i)
       {
@@ -425,6 +440,7 @@ namespace cfaust
         {
           float s = current->sample(c, i) * x;
           if(mixing && fading) s += fading->sample(c, i) * (1.0f - x);
+          s *= g0 + (g1 - g0) * float(i + 1) / float(n);
           if(std::isfinite(s)) *o += s;
           else ++bad;
         }
@@ -432,6 +448,23 @@ namespace cfaust
       return bad;
     }
   };
+
+  // Where each slot's output goes: 4 bits per slot, holding the slot it feeds,
+  // or its own number for the main mix. One word, so that the audio thread never
+  // sees half a change. The control side refuses cycles.
+  using route_map = std::uint64_t;
+  static_assert(slot_count <= 16);
+  constexpr int route_of(route_map r, int i) { return int((r >> (4 * i)) & 15); }
+  constexpr route_map with_route(route_map r, int i, int to)
+  {
+    return (r & ~(route_map(15) << (4 * i))) | (route_map(to) << (4 * i));
+  }
+  constexpr route_map all_to_main()
+  {
+    route_map r = 0;
+    for(int i = 0; i < slot_count; ++i) r = with_route(r, i, i);
+    return r;
+  }
 
   enum class driver_kind { none, null, portaudio };
 
@@ -441,12 +474,16 @@ namespace cfaust
     slot slots[slot_count];
     retire_queue retired;
     std::atomic<float> gain{ 0.5f };
+    std::atomic<route_map> routes{ all_to_main() };
     std::atomic<int> fade_frames{ 960 };
     std::atomic<long long> blocks{ 0 }, xruns{ 0 }, swaps{ 0 }, max_block_ns{ 0 }, bad_samples{ 0 };
 
     // Audio side (control side while no driver runs)
     float last_gain{ 0.5f };
     float mix[max_block * 2]{};
+    float bus[slot_count][max_block * 2]{}; // input of each slot
+    route_map used_routes{ all_to_main() };
+    unsigned rising{ 0 }; // slots that were just rerouted
 
     // Control side, guarded by `control`
     std::mutex control;
@@ -458,6 +495,45 @@ namespace cfaust
     std::vector<float> captured;
 
     ~engine();
+
+    // Runs every slot after the slots that feed it. A rerouted slot fades out on
+    // its old route in one block and in on the new one in the next.
+    long long mix_slots(int n, int fade)
+    {
+      route_map const wanted = routes.load(std::memory_order_acquire), now = used_routes;
+      int sources[slot_count]{};
+      for(int i = 0; i < slot_count; ++i)
+        if(route_of(now, i) != i) ++sources[route_of(now, i)];
+      for(int i = 0; i < slot_count; ++i)
+        if(sources[i]) std::fill(bus[i], bus[i] + n * 2, 0.0f);
+
+      long long bad = 0;
+      unsigned done = 0;
+      for(int left = slot_count; left > 0;)
+      {
+        int const before = left;
+        for(int i = 0; i < slot_count; ++i)
+        {
+          if((done >> i & 1u) || sources[i]) continue;
+          int const to = route_of(now, i);
+          if(slots[i].next_voice(retired, fade)) swaps.fetch_add(1, std::memory_order_relaxed);
+          bad += slots[i].mix_into(to == i ? mix : bus[to], n, bus[i], (rising >> i & 1u) ? 0.0f : 1.0f,
+                                   route_of(wanted, i) == to ? 1.0f : 0.0f);
+          if(to != i) --sources[to];
+          done |= 1u << i;
+          --left;
+        }
+        if(left == before) break; // a cycle; set_route prevents it
+      }
+      // A slot that nothing feeds any more must hear silence, not its last block.
+      for(int i = 0; i < slot_count; ++i) std::fill(bus[i], bus[i] + n * 2, 0.0f);
+
+      rising = 0;
+      for(int i = 0; i < slot_count; ++i)
+        if(route_of(wanted, i) != route_of(now, i)) rising |= 1u << i;
+      used_routes = wanted;
+      return bad;
+    }
 
     // Renders n frames of interleaved stereo.
     void render(float *o, int n)
@@ -473,11 +549,7 @@ namespace cfaust
       {
         int const m = std::min(n, max_block);
         std::fill(mix, mix + m * 2, 0.0f);
-        for(slot &s : slots)
-        {
-          if(s.next_voice(retired, fade)) swaps.fetch_add(1, std::memory_order_relaxed);
-          bad += s.mix_into(mix, m);
-        }
+        bad += mix_slots(m, fade);
         for(int i = 0; i < m; ++i)
         {
           g += step;
@@ -576,6 +648,31 @@ namespace cfaust
   inline void play_silence(int i) { hand_over(i, nullptr, 0); }
 
   inline int collect() { std::lock_guard<std::mutex> const l{ eng.control }; return eng.collect_locked(); }
+
+  // ---- routes ------------------------------------------------------------------
+
+  // Sends a slot's output to another slot's input, or to the main mix if `to` is
+  // the slot itself.
+  inline void set_route(int i, int to)
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    slot_at(i);
+    slot_at(to);
+    route_map const r = eng.routes.load(std::memory_order_relaxed);
+    if(to != i)
+      for(int at = to;; at = route_of(r, at))
+      {
+        if(at == i) throw std::runtime_error("this route would feed a sound back into itself");
+        if(route_of(r, at) == at) break;
+      }
+    eng.routes.store(with_route(r, i, to), std::memory_order_release);
+  }
+  inline int get_route(int i)
+  {
+    std::lock_guard<std::mutex> const l{ eng.control };
+    slot_at(i);
+    return route_of(eng.routes.load(std::memory_order_relaxed), i);
+  }
 
   // ---- notes -------------------------------------------------------------------
 

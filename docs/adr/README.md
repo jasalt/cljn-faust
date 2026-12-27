@@ -18,6 +18,7 @@
 | [cpp-export](2026-12-27-cpp-export.md) | Accepted | One C++ file that renders a WAV; own small base classes |
 | [effect-routes](2026-12-27-effect-routes.md) | Accepted | `route!` feeds synths into effect synths; no loops |
 | [clap-export](2026-12-27-clap-export.md) | Accepted | `write-plugin!` writes a CLAP plugin that shares the engine's note code |
+| [live-ui](2026-12-27-live-ui.md) | Accepted | A cljn-qt window polls the engine; Qt only in the `ui` shell |
 
 Name new records `<date>-<slug>.md`. Record evidence and what was not tested. Open work is
 tracked in beads (`bd ready`), not here.

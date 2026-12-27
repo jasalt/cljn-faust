@@ -17,6 +17,24 @@
 
 (def playing "Synth name -> {:slot n, :key graph-key, :voices nil-or-count}." (atom {}))
 
+(def last-error
+  "{:synth name :message string} if the newest attempt to play or redefine a
+  synth failed, else nil. For displays; the error is thrown as well."
+  (atom nil))
+
+(defn recorded
+  "Runs f, keeping what it throws in last-error. Success clears an older error of
+  the same synth."
+  [name f]
+  (let [fail (fn [message data]
+               (reset! last-error {:synth name :message message})
+               (throw (ex-info message data)))
+        r (try (f)
+               (catch cpp/std.exception e (fail (str (cpp/.what e)) {:synth name}))
+               (catch cpp/jank.runtime.object_ref e (fail (str (or (ex-message e) (pr-str e))) (or (ex-data e) {:synth name}))))]
+    (swap! last-error (fn [e] (when (not= name (:synth e)) e)))
+    r))
+
 (defn param-expr
   "Slider for a parameter: a start value, or [start lowest highest step?]."
   [label spec]
@@ -47,13 +65,14 @@
   "Makes a synth. If one of this name is playing and the graph has changed,
   swaps it; if the new graph is bad, throws and the old sound goes on."
   [name body]
-  (let [g (graph/check {:inputs [:left :right] :outputs (outputs body)})
-        synth {:name name :graph g}
-        entry (get @playing name)]
-    (when (and entry (not= (:key entry) (graph/graph-key g)))
-      (load! (:slot entry) g (:voices entry))
-      (swap! playing assoc-in [name :key] (graph/graph-key g)))
-    synth))
+  (recorded name
+    (fn []
+      (let [g (graph/check {:inputs [:left :right] :outputs (outputs body)})
+            entry (get @playing name)]
+        (when (and entry (not= (:key entry) (graph/graph-key g)))
+          (load! (:slot entry) g (:voices entry))
+          (swap! playing assoc-in [name :key] (graph/graph-key g)))
+        {:name name :graph g}))))
 
 (defmacro defsynth
   "(defsynth name [param spec ...] body). A spec is a start value or
@@ -89,7 +108,7 @@
         entry {:slot (or (:slot (get @playing n)) (free-slot @playing))
                :key (graph/graph-key (:graph synth))
                :voices voices}]
-    (load! (:slot entry) (:graph synth) voices)
+    (recorded n #(load! (:slot entry) (:graph synth) voices))
     (when new? (engine/route! (:slot entry))) ; the slot's last user may have left a route
     (swap! playing assoc n entry)
     (when (seq kvs) (apply ctl! synth kvs))

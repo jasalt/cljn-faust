@@ -19,9 +19,9 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           jankPkg = jank.packages.${system}.default;
-        in
-        {
-          default = pkgs.mkShellNoCC {
+          qt = pkgs.qt6;
+          plugins = qt.qtbase.qtPluginPrefix;
+          shell = extra: pkgs.mkShellNoCC ({
             # The C++ compiler is for exported programs.
             packages = [ jankPkg pkgs.stdenv.cc ];
 
@@ -32,6 +32,16 @@
             # Headers for building exported plugins.
             CLAP_PREFIX = "${pkgs.clap}";
             FAUST_LIBRARIES = "${pkgs.faust}/share/faust";
+          } // extra);
+        in
+        {
+          default = shell { };
+          # Adds Qt for cljn-faust.ui. Needs a checkout of
+          # https://github.com/jasalt/cljn-qt next to this one.
+          ui = shell {
+            QT_PREFIX = "${qt.qtbase}";
+            QT_PLUGIN_PATH = "${qt.qtbase}/${plugins}:${qt.qtwayland}/${plugins}";
+            FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
           };
         });
     };

@@ -2,6 +2,7 @@
 # Start a REPL, or run a namespace's -main, in the ClojureNative JIT with
 # libfaust and PortAudio loaded.
 # Usage: nix develop -c ./dev [<namespace> [args...]]
+#        nix develop .#ui -c ./dev ...   also loads Qt, for cljn-faust.ui
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${JANK:?run inside the dev shell: nix develop}"
@@ -11,7 +12,16 @@ cd "$(dirname "$0")"
 flags=(${JANK_FLAGS:-} -I native -I test
   -I "$FAUST_PREFIX/include" -L "$FAUST_PREFIX/lib" -l faust
   -I "$PORTAUDIO_PREFIX/include" -L "$PORTAUDIO_PREFIX/lib" -l portaudio
-  --module-path src:test:examples:spikes)
+)
+modules=src:test:examples:spikes
+if [ -n "${QT_PREFIX:-}" ]; then
+  qt_src=${CLJN_QT_SRC:-../cljn-qt/src}
+  [ -d "$qt_src/cljn_qt" ] || { echo "dev: no cljn-qt in $qt_src; set CLJN_QT_SRC" >&2; exit 1; }
+  flags+=(-D QT_NO_KEYWORDS -I "$qt_src" -I "$QT_PREFIX/include" -L "$QT_PREFIX/lib")
+  for m in Core Gui Widgets; do flags+=(-I "$QT_PREFIX/include/Qt$m" -l "Qt6$m"); done
+  modules+=":$qt_src"
+fi
+flags+=(--module-path "$modules")
 if [ $# -eq 0 ]; then exec "$JANK" "${flags[@]}" repl; fi
 ns=$1
 shift

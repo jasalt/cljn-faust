@@ -1,0 +1,22 @@
+(ns live-window
+  "The example synths with a window of controls, until it is closed:
+    nix develop .#ui -c ./dev live-window
+  or without a sound card: ... ./dev live-window null"
+  (:require [cljn-faust.synth :refer [play! stop! start-audio! stop-audio!]]
+            [cljn-faust.ui :as ui]
+            [cljn-qt.core :as qt]
+            [example-synths :as ex]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>")
+
+(defn -main [& args]
+  (start-audio! (if (= "null" (first args)) :null :portaudio))
+  (play! ex/bass)
+  (play! ex/pad)
+  (let [win (ui/open!)]
+    (while (qt/get win :visible)
+      (cpp/cfaust_test.sleep_ms 200)))
+  (stop!)
+  (cpp/cfaust_test.sleep_ms 200)
+  (ui/close!)
+  (stop-audio!))

@@ -1,0 +1,118 @@
+(ns cljn-faust.ui-test
+  (:require [clojure.string :as str]
+            [cljn-faust.engine :as e]
+            [cljn-faust.sounds :as x]
+            [cljn-faust.synth :as y :refer [defsynth play! ctl! stop! params]]
+            [cljn-faust.ui :as ui]
+            [cljn-qt.core :as qt]
+            [cljn-qt.test :as t]
+            [cljn-qt.ui :as qui]
+            [example-synths :as ex]))
+
+(cpp/raw "#include <cljn_faust/timer.hpp>
+#include <clocale>
+namespace cfaust_test { inline std::string decimal_point() { return std::localeconv()->decimal_point; } }")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception x (str (cpp/.what x)))
+       (catch cpp/jank.runtime.object_ref x (str (ex-message x)))))
+(defn close? [a b tol] (< (abs (- a b)) tol))
+(defn eventually
+  "Waits up to 3 s for f to be true."
+  [f]
+  (loop [n 0]
+    (cond (f) true
+          (= n 150) false
+          :else (do (cpp/cfaust_test.sleep_ms 20) (recur (inc n))))))
+(defn widget [n] (qt/find (:win @ui/window) n))
+(defn value [synth path] (:value (first (filter (fn [p] (= path (:path p))) (params synth)))))
+
+(defsynth tone [freq [220 50 5000] amp [0.3 0 1]] [:* amp (x/sine freq)])
+(defsynth loose [level 0] [:* 0.001 level])
+
+(defn -main [& _]
+  (doseq [p [{:min 50 :max 5000 :step 0.001} {:min 0 :max 1 :step 0.001} {:min -5 :max 5 :step 1}]]
+    (check (str "slider positions and values agree for " p)
+           (every? (fn [i] (= i (ui/position (assoc p :value (ui/value-at p i))))) (range 0 1001 50))))
+  (check "decimals" (= [3 2 0 0] (mapv (fn [s] (ui/decimals {:step s})) [0.001 0.01 1 10])))
+
+  (e/set-gain! 1.0)
+  (e/start-audio! :null)
+  ;; The slowest first window: widgets of all kinds at once, nothing compiled yet
+  (play! ex/bass)
+  (play! ex/pad)
+  (cpp/cfaust_test.tic)
+  (ui/open!)
+  (println "    first window ms" (cpp/cfaust_test.toc))
+  (check "the window opens with synths already playing" (and (widget "cutoff-slider") (widget "room-slider")))
+  (stop!)
+  (check "Qt leaves the decimal point alone" (= "." (str (cpp/cfaust_test.decimal_point))))
+  (check "controls go when all synths stop" (eventually #(nil? (widget "cutoff-slider"))))
+
+  (play! tone)
+  (check "controls appear when a synth plays" (eventually #(widget "freq-slider")))
+  (check "they show its values" (close? 220 (qt/get (widget "freq-number") :value) 0.01))
+  (ctl! tone :freq 440)
+  (check "they follow ctl!" (eventually #(close? 440 (qt/get (widget "freq-number") :value) 0.01)))
+  (check "without writing back a rounded value" (= 440.0 (value tone "freq")))
+  (t/drag! (widget "amp-slider") 500)
+  (check "a slider sets its parameter" (eventually #(close? 0.5 (value tone "amp") 1.0e-6)))
+  (check "and the number follows" (eventually #(close? 0.5 (qt/get (widget "amp-number") :value) 1.0e-6)))
+  (qt/set! (widget "freq-number") :value 1000)
+  (check "a number sets its parameter" (eventually #(= 1000.0 (value tone "freq"))))
+  (check "and the slider follows" (eventually #(= 651 (qt/get (widget "freq-slider") :value))))
+  (check "the scope shows the sound" (eventually #(> (reduce max (e/scope 1024)) 0.45)))
+  (check "and is drawn"
+         (let [id (widget "scope")]
+           (eventually (fn [] (some (fn [y] (= "#101418" (t/pixel id 100 y))) (range 0 100 10))))))
+
+  ;; Redefining while it plays, from this thread, not Qt's
+  (let [freq (widget "freq-slider")]
+    (defsynth tone [freq [220 50 5000] cutoff [2000 100 9000] gate [1 0 1 1]]
+      [:* 0.2 gate (x/lowpass cutoff (x/saw freq))])
+    (check "a swap adds new controls" (eventually #(and (widget "cutoff-slider") (widget "gate-toggle"))))
+    (check "removes old ones" (nil? (widget "amp-slider")))
+    (check "and keeps the others, with their values"
+           (and (= freq (widget "freq-slider")) (= 1000.0 (value tone "freq")))))
+  (qt/set! (widget "gate-toggle") :checked false)
+  (check "a check box sets a switch" (eventually #(= 0.0 (value tone "gate"))))
+
+  (check "a bad redefinition throws" (error-of #(y/define! (:name tone) [:* 0.2 [:faust "no.such"]])))
+  (check "and is shown" (eventually #(re-find #"undefined symbol : such" (qt/get (widget "error") :text))))
+  (check "with the old controls" (some? (widget "cutoff-slider")))
+  (y/define! (:name tone) [:* 0.1 (x/sine [:slider "freq" 220 50 5000 0.001])])
+  (check "a good one clears the error" (eventually #(= "" (qt/get (widget "error") :text))))
+
+  (play! loose)
+  (check "a parameter without a range has no slider" (eventually #(and (widget "level-number") (nil? (widget "level-slider")))))
+
+  ;; Swaps while the window polls
+  (doseq [i (range 60)]
+    (y/define! (:name tone) (if (even? i)
+                              [:* 0.1 (x/sine [:slider "freq" 220 50 5000 0.001])]
+                              [:* [:slider "a" 0.1 0 1 0.001] (x/lowpass [:slider "b" 900 50 5000 1] (x/saw [:slider "c" 220 50 5000 1]))])))
+  (check "many swaps end with the right controls" (eventually #(and (widget "a-slider") (nil? (widget "freq-slider")))))
+  (println "    renders" (pr-str (qui/stats (:mount @ui/window))))
+  (qt/gui (fn [] (cpp/cfaust_test.tic) (dotimes [_ 50] (ui/tick!)) (println "    tick ms" (/ (cpp/cfaust_test.toc) 50.0))
+            (cpp/cfaust_test.tic) (dotimes [_ 50] (ui/draw-scope 0 500 120)) (println "    scope ms" (/ (cpp/cfaust_test.toc) 50.0))))
+
+  (qt/set! (:win @ui/window) :visible false)
+  (check "open! shows a closed window again" (do (ui/open!) (qt/get (:win @ui/window) :visible)))
+  (stop!)
+  (check "and again at the end" (eventually #(nil? (widget "a-slider"))))
+  (println "   " (pr-str (e/stats)))
+  ;; Xruns are only printed: the null driver's thread has normal priority and now
+  ;; and then wakes late next to Qt. Rendering itself must stay fast.
+  (check "blocks render in time, without bad samples"
+         (and (< (:max-block-ms (e/stats)) 5.3) (zero? (:bad-samples (e/stats)))))
+  (ui/close!)
+  (e/stop-audio!)
+
+  (if (zero? @failures)
+    (println "ui-test passed")
+    (println "ui-test FAILED:" @failures)))

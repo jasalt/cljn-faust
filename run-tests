@@ -2,6 +2,7 @@
 # Run every test/cljn_faust/*_test.jank, or the ones named as arguments.
 # Each must print "<name> passed": the exit status alone isn't reliable.
 # Usage: nix develop -c ./run-tests [native-test ...]
+#        nix develop .#ui -c ./run-tests   also runs ui-test
 set -uo pipefail
 cd "$(dirname "$0")"
 # The locale regression needs a digit-grouping locale at startup.
@@ -14,8 +15,12 @@ if [ ${#tests[@]} -eq 0 ]; then
   done
 fi
 failed=0
+export QT_QPA_PLATFORM=offscreen
 for t in "${tests[@]}"; do
   echo "== $t"
+  if [ "$t" = ui-test ] && [ -z "${QT_PREFIX:-}" ]; then
+    echo "SKIPPED: ui-test needs nix develop .#ui"; continue
+  fi
   out=$(timeout "${TEST_TIMEOUT:-300}" ./dev "cljn-faust.$t" 2>&1); code=$?
   printf '%s\n' "$out"
   if [ $code -ne 0 ] || ! grep -qx "$t passed" <<<"$out"; then

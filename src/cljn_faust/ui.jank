@@ -1,0 +1,158 @@
+(ns cljn-faust.ui
+  "A window with controls for the playing synths, a scope and the last error.
+  Needs `nix develop .#ui`.
+
+    (require '[cljn-faust.ui :as ui])
+    (ui/open!)
+
+  The window looks at the engine 30 times a second, so it follows synths that are
+  played, stopped, redefined or changed with ctl! anywhere else."
+  (:require [clojure.string :as str]
+            [cljn-faust.engine :as engine]
+            [cljn-faust.synth :as synth]
+            [cljn-qt.core :as qt]
+            [cljn-qt.paint :as paint]
+            [cljn-qt.ui :as qui]))
+
+(cpp/raw "#include <clocale>
+namespace cfaust { inline void classic_c_numbers() { std::setlocale(LC_NUMERIC, \"C\"); } }")
+
+(def state "What the controls show: {:synths [{:name :slot :params}]}." (atom {:synths []}))
+(def window "Widget ids of the open window, or nil." (atom nil))
+
+;; ---- values and slider positions ----
+
+(def steps "Positions of a slider." 1000)
+
+(defn log-scale? "Wide positive ranges, such as frequencies." [{lo :min hi :max}]
+  (and (pos? lo) (>= (/ hi lo) 50)))
+
+(defn position [{lo :min hi :max v :value :as p}]
+  (cond
+    (<= hi lo) 0
+    (log-scale? p) (int (+ 0.5 (* steps (/ (cpp/std.log (/ v lo)) (cpp/std.log (/ hi lo))))))
+    :else (int (+ 0.5 (* steps (/ (- v lo) (- hi lo)))))))
+
+(defn value-at [{lo :min hi :max :as p} pos]
+  (let [x (/ (double pos) steps)]
+    (cond
+      (= pos steps) hi ; exactly
+      (log-scale? p) (* lo (cpp/std.exp (* x (cpp/std.log (/ hi lo)))))
+      :else (+ lo (* x (- hi lo))))))
+
+(defn decimals [{:keys [step]}]
+  (if (pos? step)
+    (max 0 (min 6 (int (cpp/std.ceil (- (- (cpp/std.log10 (double step))) 0.0001)))))
+    3))
+
+;; ---- controls ----
+
+(defn set-param! [synth-name path v]
+  (synth/recorded synth-name #(synth/ctl! {:name synth-name} path v)))
+
+(defn control
+  "One parameter: a check box for buttons, else a number with a slider. Ranges
+  too wide for a slider, as of parameters without one, get only the number."
+  [synth-name {:keys [path value min max step] :as p}]
+  (let [toggle? (and (= 0.0 min) (= 1.0 max) (= 1.0 step))]
+    [qt/Widget {:key path :layout [:hbox {:margins 0}]}
+     [qt/Label {:text path :minimum-size {:width 110 :height 0}}]
+     (when toggle?
+       [qt/CheckBox {:key :toggle :object-name (str path "-toggle") :checked (>= value 0.5) :quiet #{:checked}
+                     :on {:toggled (fn [on] (set-param! synth-name path (if on 1.0 0.0)))}}])
+     (when-not (or toggle? (>= (- max min) 1000000))
+       [qt/Slider {:key :slider :object-name (str path "-slider") :stretch 1 :orientation :horizontal
+                   :minimum 0 :maximum steps :value (position p) :quiet #{:value}
+                   :on {:value-changed (fn [i] (set-param! synth-name path (value-at p i)))}}])
+     (when-not toggle?
+       [qt/DoubleSpinBox {:key :number :object-name (str path "-number") :keyboard-tracking false
+                          :decimals (decimals p) :minimum min :maximum max :value value
+                          :quiet #{:decimals :minimum :maximum :value}
+                          :on {:value-changed (fn [v] (set-param! synth-name path v))}}])]))
+
+(defn controls []
+  (let [{:keys [synths]} @state]
+    [qt/Widget {:layout :vbox}
+     (when (empty? synths) [qt/Label {:key :none :text "Nothing is playing."}])
+     (for [{:keys [name params]} synths]
+       [qt/GroupBox {:key name :title name :object-name name :layout :vbox}
+        (for [p params] (control name p))])
+     [qt/Widget {:key :space :stretch 1}]]))
+
+;; ---- scope ----
+
+(def frames 512)
+
+(defn draw-scope [_id w h]
+  (let [all (engine/scope (* 2 frames))
+        ;; start where the sound rises through zero, so that steady tones stand still
+        from (or (first (filter (fn [i] (and (<= (nth all i) 0) (pos? (nth all (inc i)))))
+                                (range (dec frames))))
+                 0)
+        mid (/ h 2.0)]
+    [[:background "#101418"]
+     [:polyline "#30404c" 1 [[0 mid] [w mid]]]
+     [:polyline "#60d0a0" 1.5 (mapv (fn [i] [(/ (* 1.0 w i) frames) (- mid (* mid (nth all (+ from i))))])
+                                    (range 0 frames 2))]]))
+
+;; ---- window ----
+
+(defn look
+  "What is playing now, by slot."
+  []
+  {:synths (mapv (fn [[n {:keys [slot]}]] {:name n :slot slot :params (engine/params slot)})
+                 (sort-by (fn [[_ e]] (:slot e)) @synth/playing))})
+
+(defn tick! []
+  (when-let [{:keys [scope error status]} @window]
+    (let [now (look)
+          {:keys [synth message]} @synth/last-error
+          {:keys [xruns max-block-ms bad-samples]} (engine/stats)]
+      (when (not= now @state) (reset! state now))
+      (qt/set! error {:text (if message (str synth ": " (str/trim message)) "") :visible (some? message)})
+      (qt/set! status :text (str "xruns " xruns "   worst block " (/ (int (* 100 max-block-ms)) 100.0) " ms"
+                                 (when (pos? bad-samples) (str "   bad samples " bad-samples))))
+      (paint/update! scope))))
+
+(defn make-window! []
+  (reset! state (look))
+  (let [win (qt/Widget {:window-title "cljn-faust" :layout :vbox :size {:width 520 :height 600}})
+        scope (paint/make #'draw-scope {:object-name "scope" :minimum-size {:width 300 :height 120}} win)
+        area (qt/ScrollArea {:widget-resizable true} win)
+        error (qt/Label {:object-name "error" :word-wrap true :visible false :style-sheet "color: #e05050"} win)
+        status (qt/Label {:object-name "status"} win)
+        timer (qt/Timer {:interval 33} win)
+        mount (qui/mount! area #'controls {:watch [state]})]
+    (reset! window {:win win :scope scope :area area :error error :status status :mount mount})
+    (qt/on! timer :timeout #'tick!)
+    (qt/invoke! timer :start)
+    (qt/show! win)
+    win))
+
+(defn open!
+  "Opens the window, or shows it again if it was closed. Returns its id. The first
+  call starts Qt on a thread of its own and takes some seconds, because
+  ClojureNative compiles the widget code then."
+  []
+  (when-not (qt/running?)
+    (qt/start!)
+    (qt/set! (qt/app) :quit-on-last-window-closed false)
+    ;; Qt adopts the user's locale, but C code that reads numbers must not see
+    ;; a decimal comma.
+    (cpp/cfaust.classic_c_numbers))
+  ;; With synths playing, the first window can take longer than the usual 5 s.
+  (binding [qt/*gui-timeout-ms* 60000]
+    (qt/gui (fn []
+              (if-let [{:keys [win]} @window]
+                (do (qt/show! win) win)
+                (make-window!))))))
+
+(defn close!
+  "Removes the window and ends Qt. Qt can't start twice in a process, so this is
+  for the end of a program; just close the window otherwise."
+  []
+  (when-let [{:keys [win]} @window]
+    (reset! window nil)
+    (qt/destroy! win)
+    (qt/stop!))
+  nil)

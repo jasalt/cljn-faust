@@ -79,9 +79,19 @@ parameters and the licences of the Faust library code in it.
 c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -I $CLAP_PREFIX/include keys.cpp -o keys.clap
 ```
 
+For a window with sliders, a scope and the last error, put
+[cljn-qt](https://github.com/jasalt/cljn-qt) next to this project and use the `ui` shell:
+
+```sh
+nix develop .#ui -c ./dev live-window   # the example synths
+```
+
+In a REPL started with `nix develop .#ui -c ./dev`, call `(cljn-faust.ui/open!)` after requiring the
+namespace. The window follows `play!`, `ctl!`, `stop!` and changed `defsynth`s.
+
 ## Working on it
 
-- `nix develop -c ./run-tests` runs all tests.
+- `nix develop -c ./run-tests` runs all tests; `nix develop .#ui -c ./run-tests` includes the window.
 - `nix develop -c ./bench` measures compile times, rendering and memory.
 - [plan.md](plan.md): design and phases. [docs/adr](docs/adr/README.md): decisions and measurements.
 - [docs/gotchas.md](docs/gotchas.md): traps worth knowing before editing native code.

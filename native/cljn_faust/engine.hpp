@@ -176,6 +176,9 @@ namespace cfaust
     slot slots[slot_count];
     retire_queue retired;
     std::atomic<float> gain{ 0.5f };
+    static constexpr unsigned scope_size = 8192;
+    std::atomic<float> scope[scope_size]{}; // latest output, both sides averaged
+    std::atomic<unsigned> scope_head{ 0 };
     std::atomic<route_map> routes{ all_to_main() };
     std::atomic<int> fade_frames{ 960 };
     std::atomic<long long> blocks{ 0 }, xruns{ 0 }, swaps{ 0 }, max_block_ns{ 0 }, bad_samples{ 0 };
@@ -247,6 +250,7 @@ namespace cfaust
       float const step = n > 0 ? (target - g) / float(n) : 0.0f;
       int const fade = fade_frames.load(std::memory_order_relaxed);
       long long bad = 0;
+      unsigned head = scope_head.load(std::memory_order_relaxed);
       while(n > 0)
       {
         int const m = std::min(n, max_block);
@@ -256,7 +260,10 @@ namespace cfaust
         {
           g += step;
           for(int c = 0; c < 2; ++c) *o++ = std::clamp(mix[i * 2 + c] * g, -1.0f, 1.0f);
+          scope[(head + unsigned(i)) % scope_size].store((o[-2] + o[-1]) * 0.5f, std::memory_order_relaxed);
         }
+        head += unsigned(m);
+        scope_head.store(head, std::memory_order_release);
         n -= m;
       }
       last_gain = target;
@@ -422,34 +429,26 @@ namespace cfaust
     for(auto *p : newest_params(slot, name)) used = p->set(float(v));
     return used;
   }
-  inline int param_count(int slot)
+  // All parameters at one moment, so that a swap can't mix two sounds.
+  struct param_info
+  {
+    std::string path;
+    double numbers[5]; // value, default, lowest, highest, step
+  };
+  using param_list = std::vector<param_info>;
+  inline param_list list_params(int slot)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     voice *v = slot_at(slot).newest;
-    return v ? int(v->shared_params().size()) : 0;
+    param_list r;
+    if(v)
+      for(param const *p : v->shared_params())
+        r.push_back({ p->path, { p->value.load(std::memory_order_relaxed), p->init, p->lo, p->hi, p->step } });
+    return r;
   }
-  inline param const &param_at(int slot, int i) // caller holds `control`
-  {
-    voice *v = slot_at(slot).newest;
-    auto const ps = v ? v->shared_params() : std::vector<param const *>{};
-    if(i < 0 || size_t(i) >= ps.size()) throw std::runtime_error("no such parameter");
-    return *ps[i];
-  }
-  inline std::string param_path(int slot, int i) { std::lock_guard<std::mutex> const l{ eng.control }; return param_at(slot, i).path; }
-  // field: 0 value, 1 default, 2 lowest, 3 highest, 4 step
-  inline double param_number(int slot, int i, int field)
-  {
-    std::lock_guard<std::mutex> const l{ eng.control };
-    param const &p = param_at(slot, i);
-    switch(field)
-    {
-      case 0: return p.value.load(std::memory_order_relaxed);
-      case 1: return p.init;
-      case 2: return p.lo;
-      case 3: return p.hi;
-      default: return p.step;
-    }
-  }
+  inline int param_count(param_list const &l) { return int(l.size()); }
+  inline std::string param_path(param_list const &l, int i) { return l.at(size_t(i)).path; }
+  inline double param_number(param_list const &l, int i, int field) { return l.at(size_t(i)).numbers[field]; }
 
   inline void set_gain(double g)
   {
@@ -527,6 +526,18 @@ namespace cfaust
       eng.render(eng.captured.data() + size_t(off) * 2, std::min(block, frames - off));
     eng.collect_locked();
   }
+  // The latest n samples of the output, oldest first. Never waits for audio.
+  using samples = std::vector<float>;
+  inline samples scope(int n)
+  {
+    if(n < 0 || n > int(engine::scope_size) / 2) throw std::runtime_error("the scope holds 4096 samples");
+    unsigned const from = eng.scope_head.load(std::memory_order_acquire) - unsigned(n);
+    samples r(static_cast<size_t>(n));
+    for(int i = 0; i < n; ++i) r[size_t(i)] = eng.scope[(from + unsigned(i)) % engine::scope_size].load(std::memory_order_relaxed);
+    return r;
+  }
+  inline double sample_at(samples const &s, int i) { return s.at(size_t(i)); }
+
   inline double captured_at(int channel, int frame)
   {
     std::lock_guard<std::mutex> const l{ eng.control };

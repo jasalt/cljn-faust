@@ -73,16 +73,28 @@
     (into {} (mapv (fn [[k v]] [k (cpp/cfaust.set_param slot (param-name k) (double v))]) pairs))))
 
 (defn params
-  "Parameters of the newest sound in a slot."
+  "Parameters of the newest sound in a slot, all read at one moment."
   [slot]
-  (mapv (fn [i]
-          {:path (cpp/cfaust.param_path slot i)
-           :value (cpp/cfaust.param_number slot i 0)
-           :default (cpp/cfaust.param_number slot i 1)
-           :min (cpp/cfaust.param_number slot i 2)
-           :max (cpp/cfaust.param_number slot i 3)
-           :step (cpp/cfaust.param_number slot i 4)})
-        (range (cpp/cfaust.param_count slot))))
+  (let [l (cpp/cfaust.list_params slot)
+        n (cpp/cfaust.param_count l)]
+    (loop [i 0 r []]
+      (if (= i n)
+        r
+        (recur (inc i)
+               (conj r {:path (cpp/cfaust.param_path l i)
+                        :value (cpp/cfaust.param_number l i 0)
+                        :default (cpp/cfaust.param_number l i 1)
+                        :min (cpp/cfaust.param_number l i 2)
+                        :max (cpp/cfaust.param_number l i 3)
+                        :step (cpp/cfaust.param_number l i 4)}))))))
+
+(defn scope
+  "The latest n samples of the output, at most 4096, oldest first. Works while
+  audio runs."
+  [n]
+  (let [s (cpp/cfaust.scope n)]
+    (loop [i 0 r (transient [])]
+      (if (= i n) (persistent! r) (recur (inc i) (conj! r (cpp/cfaust.sample_at s i)))))))
 
 (defn collect!
   "Frees replaced voices; returns how many. `play!` does this too."

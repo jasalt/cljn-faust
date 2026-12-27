@@ -51,3 +51,10 @@ final processor. Both use `cfaust::root_name`, so that it can be left out of par
 
 In ClojureNative `5e6b01ef1`, `(flush)` throws "TODO: port flesh". **Do:** leave it out, and run
 under `stdbuf -oL` when piped output must appear at once.
+
+## A missing C++ header may use up all memory
+
+Seen once: with a wrong Qt include path, loading `cljn-qt` reported `'QApplication' file not found`,
+then the process grew to 6 GB and the kernel killed it (exit 137). Two small reproductions without
+Qt just failed normally, so the cause is unknown. To be safe when changing include paths, run under
+`systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 ...`.

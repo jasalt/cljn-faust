@@ -1,6 +1,6 @@
 # Can ClojureNative run part of the audio callback?
 
-Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **No candidate has been tested yet.**
+Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **Offline C++ baseline in progress; no ClojureNative candidate tested yet.**
 
 Can we write a numerical kernel in ClojureNative and call it from an ordinary, unregistered
 native thread with no dependency on the Clojure runtime, while matching C++ output and timing?
@@ -24,8 +24,8 @@ PortAudio's reported underflows/overflows are different observations. Record bot
 
 ## 1. Offline baseline (`wly.1`)
 
-Build a standalone `spikes/rt_kernels.jank` and `spikes/rt_kernels.hpp` harness, not a second
-engine. Proposed entry point: `./dev rt-kernels baseline`. Use the production `likeness` directly.
+The standalone `spikes/rt_kernels.jank` and `spikes/rt_kernels.hpp` harness calls production
+`likeness` and `voice::line_up` directly. Entry point: `./dev rt-kernels baseline`.
 For the output loop, start with a test-only reference and compare against captured engine output
 before considering extraction. No audio device is needed.
 
@@ -43,6 +43,40 @@ regions and input immutability. Require bit equality for simple gain/clipping an
 error ≤ 1e-5 for finite correlations; investigate any changed offset or acceptance decision even
 within tolerance. Test subnormals, infinities and both NaN signs in native fixtures only; never
 box NaN results. Compare exceptional classifications with the reference, not a numeric tolerance.
+
+### First measurements: 2026-12-27, `b1c2f78`
+
+[Raw EDN](benchmarks/2026-12-27-rt-correlation.edn). Run these separately in `nix develop`:
+
+```sh
+./dev rt-kernels baseline
+JANK_FLAGS=-O2 ./dev rt-kernels baseline
+AOT=dynamic ./dev rt-kernels baseline
+AOT=static ./dev rt-kernels baseline
+```
+
+One run per mode on the VM control thread. All numbers below are microseconds, including clock
+reads (empty control median 0.020 µs). Direct and volatile-pointer calls used 100,000 samples
+of timing data each; whole searches used 10,000. Each measurement followed 1,000 warm-ups.
+
+| Mode | 256 direct / pointer median | 1024 direct / pointer median | Search median | Search p99.9 | Search max |
+|---|---:|---:|---:|---:|---:|
+| Default JIT | 0.901 / 0.871 | 3.477 / 3.446 | 318.696 | 1678.488 | 1898.548 |
+| JIT `-O2` | 0.180 / 0.181 | 0.662 / 0.642 | 57.579 | 82.407 | 592.169 |
+| Dynamic AOT `-O2` | 0.180 / 0.180 | 0.641 / 0.642 | 60.705 | 186.985 | 610.924 |
+| Static AOT `-O2` | 0.181 / 0.190 | 0.671 / 0.651 | 58.351 | 214.189 | 739.520 |
+
+Optimised JIT search median was 5.5× faster than default. No consistent direction for pointer
+cost; do not infer zero overhead. Default JIT search alone exceeded the 64-frame budget at
+p99.9. This was **not** an audio run; elapsed times include possible VM descheduling. No
+allocation or GC probes were active. The direct and pointer checksums matched across modes.
+All 321 coarse-grid offsets selected the expected point in the seeded lead; an unrelated window
+was rejected. Score checks covered silence, scaling, inversion, DC offset, variance floor,
+subnormals, infinities and both NaN signs. No exceptional result was boxed.
+
+Remaining baseline work: off-grid and periodic fixtures, threshold/tie decisions, output ramp
+and clipping against engine capture, guard regions and positive controls for instrumentation.
+The current native functions are **not** ClojureNative implementations of the kernels.
 
 ## 2. Can the compiler emit a usable entry point? (`wly.2`)
 

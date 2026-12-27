@@ -10,7 +10,10 @@
   (`native/cljn_faust/params.hpp`). `ctl!` writes an atomic; the audio thread copies it to Faust's
   control zone before each block. Faust's `MapUI` writes zones directly, which would be a data race.
 - `ctl!` addresses the newest sound by label or by path, such as `"env/attack"`. Unknown and
-  ambiguous names are errors, and then nothing changes. Values are clamped to the slider's range.
+  ambiguous names are errors, and so are values that aren't finite numbers; then nothing changes.
+  Values are clamped to the slider's range. One call checks and writes everything under the control
+  lock, so a swap can't come in between. The audio thread may still hear the values of one call in
+  two different blocks.
 - On a swap, values the user has set carry over to parameters with the same path. Untouched ones
   take the new defaults, so editing a default in code is heard.
 

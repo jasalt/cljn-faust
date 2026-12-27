@@ -744,19 +744,27 @@ namespace cfaust
     if(!v) throw std::runtime_error("nothing is playing");
     return v->find_params(name);
   }
-  inline void check_param(int slot, std::string const &name)
+  struct param_change { std::string name; double value; };
+  using param_changes = std::vector<param_change>;
+  inline void add_change(param_changes &changes, std::string const &name, double v) { changes.push_back({ name, v }); }
+
+  // Makes all the changes, in order, or throws and makes none. Values are clamped
+  // to the parameter's range; `changes` then holds the ones used. The audio thread
+  // may still hear the first of them a block before the last.
+  inline void set_params(int slot, param_changes &changes)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
-    newest_params(slot, name);
-  }
-  // Clamps to the parameter's range and returns the value used.
-  inline double set_param(int slot, std::string const &name, double v)
-  {
-    if(!std::isfinite(v)) throw std::runtime_error("parameter values must be finite");
-    std::lock_guard<std::mutex> const l{ eng.control };
-    double used = v;
-    for(auto *p : newest_params(slot, name)) used = p->set(float(v));
-    return used;
+    std::vector<std::vector<param *>> found;
+    for(auto const &c : changes)
+    {
+      found.push_back(newest_params(slot, c.name));
+      if(!std::isfinite(c.value)) throw std::runtime_error("the value of \"" + c.name + "\" must be finite");
+    }
+    for(size_t i = 0; i < changes.size(); ++i)
+    {
+      float const v = float(changes[i].value);
+      for(auto *p : found[i]) changes[i].value = p->set(v);
+    }
   }
   // All parameters at one moment, so that a swap can't mix two sounds.
   struct param_info

@@ -52,6 +52,11 @@
   (check "unknown name lists the known ones"
          (let [m (or (error-of #(e/ctl! 0 :a 0.1 :nope 1)) "")] (and (re-find #"nope" m) (re-find #"gate" m))))
   (check "and nothing was changed" (close? 0.75 (first (level))))
+  (doseq [bad [##NaN ##Inf "x"]]
+    (check (str "a bad value after a good one changes nothing: " bad)
+           (and (error-of #(e/ctl! 0 :a 0.1 :b bad))
+                (close? 0.75 (:value (first (filter #(= "a" (:path %)) (e/params 0))))))))
+  (check "no names, no changes" (= {} (e/ctl! 0)))
   (check "bad values are errors"
          (and (error-of #(e/ctl! 0 :a "x")) (error-of #(e/ctl! 0 :a)) (error-of #(e/ctl! 0 :a ##NaN))))
 
@@ -63,6 +68,9 @@
 
   (play-graph! (slider "h:x/amp" 0.1) (slider "h:y/amp" 0.2))
   (check "same label in two groups is ambiguous" (re-find #"ambiguous" (or (error-of #(e/ctl! 0 :amp 1)) "")))
+  (check "nor does an ambiguous one after a good one change anything"
+         (and (error-of #(e/ctl! 0 "x/amp" 0.7 :amp 1))
+              (every? true? (map close? [0.1 0.2] (map :value (sort-by :path (e/params 0)))))))
   (check "paths pick one" (do (e/ctl! 0 "x/amp" 0.9) (every? true? (map close? [0.9 0.2] (level)))))
   (play-graph! (slider "h:only/amp" 0.1))
   (check "a single group keeps its name in the path" (= ["only/amp"] (mapv :path (e/params 0))))

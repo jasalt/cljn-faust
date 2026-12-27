@@ -119,16 +119,26 @@
   "Sets parameters of the newest sound in a slot: (ctl! 0 :freq 220 :cutoff 900). A name is
   a label, or a path such as \"env/attack\". Never compiles. Values are clamped
   to the parameter's range; returns the values used. If a name is unknown or
-  ambiguous, throws without changing anything."
+  ambiguous, or a value isn't a finite number, throws without changing anything."
   [slot & kvs]
   (when (odd? (count kvs))
     (throw (ex-info "ctl! takes names and values in pairs" {:args kvs})))
-  (let [pairs (partition 2 kvs)]
+  (let [pairs (partition 2 kvs)
+        changes (cpp/cfaust.param_changes.)]
     (doseq [[k v] pairs]
       (when-not (number? v)
-        (throw (ex-info (str "value of " k " must be a number") {:name k :value v})))
-      (cpp/cfaust.check_param slot (param-name k)))
-    (into {} (mapv (fn [[k v]] [k (cpp/cfaust.set_param slot (param-name k) (double v))]) pairs))))
+        (throw (ex-info (str "value of " k " must be a number") {:name k :value v}))))
+    (loop [remaining (seq pairs)]
+      (when remaining
+        (let [[k v] (first remaining)]
+          (cpp/cfaust.add_change changes (param-name k) (double v))
+          (recur (next remaining)))))
+    (cpp/cfaust.set_params slot changes)
+    (loop [i 0 remaining (seq pairs) used {}]
+      (if remaining
+        (recur (inc i) (next remaining)
+               (assoc used (first (first remaining)) (cpp/.-value (cpp/.at changes i))))
+        used))))
 
 (defn params
   "Parameters of the newest sound in a slot, all read at one moment."

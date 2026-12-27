@@ -125,7 +125,8 @@ int main(int argc, char **argv)
     set_tempo(100 + k % 400);
   });
   repeat(3, 300, [](int k) { // parameters and mix
-    set_param(k % 3, "freq", 100 + k % 900);
+    param_changes changes{ { "freq", 100.0 + k % 900 }, { "gain", 0.5 } };
+    set_params(k % 3, changes);
     list_params(k % 7);
     set_gain((k % 10) * 0.1);
     set_fade_ms(k % 12);

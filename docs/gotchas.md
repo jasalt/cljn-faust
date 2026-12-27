@@ -42,6 +42,8 @@ Pass `JANK_FLAGS=-O1 ./dev <ns>` before measuring code compiled through `cpp/raw
 ## Faust breaks under a digit-grouping locale
 
 See [the locale ADR](adr/2026-12-27-classic-locale-for-libfaust.md).
+It can also crash: `spikes/rt_worker.jank` aborted twice with `free(): invalid next size` while compiling
+in the background, and not once `cfaust::use_classic_numbers` was called first.
 
 ## NaN from arithmetic, and integer division by zero, kill the process
 

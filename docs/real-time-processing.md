@@ -1,6 +1,6 @@
 # Can ClojureNative run part of the audio callback?
 
-Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **A typed kernel generated from Clojure forms passes the offline audit at `-O2`; nothing has run on an unregistered thread yet.**
+Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **A typed kernel generated from Clojure forms matches C++ on an unregistered native thread at `-O2`; nothing has run in an audio driver yet.**
 
 Can we write a numerical kernel in ClojureNative and call it from an ordinary, unregistered
 native thread with no dependency on the Clojure runtime, while matching C++ output and timing?
@@ -222,6 +222,56 @@ worker loop. Use an external timeout for hangs and crashes.
   or output block no more than 10% above matched pointer-call C++ in at least four of five pairs.
   Report all outliers. If noise dominates or baseline misses deadlines, repeat under controlled
   load and mark unresolved results inconclusive. A fast average cannot offset a safety failure.
+
+### Result, 2026-12-27: the typed kernel passes in all three builds
+
+`spikes/rt_worker.jank` calls `typed_likeness` on a plain `std::thread` that the GC reports as not
+registered. No audio device was opened. Code: `1ece736`. [Raw EDN](benchmarks/2026-12-27-rt-worker.edn).
+
+**Safety.** The probe single-steps one call with the CPU's trap flag, so it also sees direct and JIT
+calls. On the main thread it found every target in `rt_controls.hpp` (`malloc`, `free`, `new`,
+`GC_malloc`, mutex lock, runtime) and a deliberate syscall. On the worker, the first call in the
+process and four more (noise, silence, NaN, infinity) each made **no calls and no syscalls**, about
+11,800 instructions for 1024 samples, with the same score as C++.
+
+**Time.** One run is 100,000 complete alignment searches per version, alternating C++ and typed every
+100 searches, on a fresh thread. The table gives typed divided by C++ over five runs. *Busy* means
+forced GC and allocation on the main thread plus continuous libfaust compilation on another;
+the JIT and dynamic builds also ran `eval`. Static AOT cannot.
+
+| Build | Load | Median ratio | p99.9 ratio | Runs within 10% |
+|---|---|---:|---:|---:|
+| JIT `-O2` | none | 0.996-1.000 | 0.928-1.100 | 4/5 |
+| | busy | 0.998-1.000 | 0.953-1.064 | 5/5 |
+| Dynamic AOT | none | 1.003-1.005 | 1.001-1.074 | 5/5 |
+| | busy | 1.003-1.006 | 0.947-1.111 | 4/5 |
+| Static AOT | none | 1.002-1.005 | 0.996-1.031 | 5/5 |
+| | busy | 1.003-1.005 | 0.907-1.025 | 5/5 |
+
+The gate was four of five. Earlier JIT runs of the same kernel gave 4/5 idle (then aborted, see
+below), and 5/5 idle and busy. Medians were about 60 µs idle and 66 µs busy for both versions.
+Single searches above the 1.333 ms budget for 64 frames were rare and hit both versions: one C++
+in the table's runs; two typed, and one of each, in the earlier runs. The worker had normal
+priority in a VM and was preempted in every run.
+
+**Problems on the way.**
+
+- The first busy run aborted with `free(): invalid next size`. The spike had not called
+  `use_classic_numbers` before compiling with libfaust. Without that call it aborted again; with it,
+  every run passed. The kernel is not implicated. The [locale gotcha](gotchas.md) can thus also
+  show up as a crash, not only as wrong code.
+- In AOT builds, code from `cpp/raw` in one module was undeclared in another. A kernel must be
+  defined in the module that uses it; `deflikeness` does this.
+
+**Not established.** Real-time priority, a real or null audio driver, block deadlines, sanitizer runs,
+and kernels other than `likeness`. The trace covers five calls, not every input. No case for replacing
+the C++ follows from this: the typed version is as fast, not faster.
+
+```sh
+JANK_FLAGS=-O2 ./dev rt-worker
+AOT=dynamic ./dev rt-worker
+AOT=static ./dev rt-worker no-eval
+```
 
 ## 4. Integration and decision (`wly.4`)
 

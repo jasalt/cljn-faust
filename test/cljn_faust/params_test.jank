@@ -23,7 +23,11 @@
     (e/play! 0 p)
     (s/free! p)))
 
-(defn level "Settled [left right] output." [] (mapv last (e/capture 1200)))
+(defn level
+  "Settled [left right] output. The first 2304 frames of a new version are
+  rendered in advance, so ctl! right after a swap is heard only after them."
+  []
+  (mapv last (e/capture 3000)))
 
 (defn slider [name init] [:slider name init 0 1 0.001])
 

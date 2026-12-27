@@ -46,6 +46,30 @@ namespace cfaust
     code_ref owner; // keeps the machine code alive
   };
 
+  // Lining up a new version with the sound it replaces, in frames. The new one's
+  // first `lead_frames` are rendered in advance; it starts at the place in them
+  // where the `match_frames` before it look most like what was just heard. The
+  // difference is the longest period that can always be lined up: 37.5 Hz at 48 kHz.
+  constexpr int match_frames = 1024;
+  constexpr int lead_frames = match_frames + 1280;
+  constexpr int coarse = 4; // the first search uses sums of this many frames
+
+  // How alike two pieces are, -1 to 1, ignoring level and offset.
+  inline float likeness(float const *a, float const *b, int n)
+  {
+    float sa = 0, sb = 0, aa = 0, bb = 0, ab = 0;
+    for(int i = 0; i < n; ++i)
+    {
+      float const x = a[i], y = b[i];
+      sa += x; sb += y; aa += x * x; bb += y * y; ab += x * y;
+    }
+    float const k = 1.0f / float(n);
+    float const va = aa - sa * sa * k, vb = bb - sb * sb * k;
+    // Too quiet to matter (about -80 dB), or NaN
+    if(!(va * k > 1e-8f && vb * k > 1e-8f)) return 0;
+    return (ab - sa * sb * k) / std::sqrt(va * vb);
+  }
+
   // An instrument playing in a slot. The bases are in this order so that the
   // instances are deleted before their code.
   struct voice : code_owner, instrument
@@ -60,6 +84,68 @@ namespace cfaust
     {
       if(audio_thread.load() == std::this_thread::get_id()) ++audio_thread_frees;
       --live_voices;
+    }
+
+    // The start, rendered in advance: per channel, and mixed for `line_up`.
+    std::vector<std::vector<float>> lead;
+    std::vector<float> lead_mix, lead_coarse;
+    int lead_pos{ 0 };
+
+    // On the control thread, before the voice is handed over.
+    void render_lead()
+    {
+      if(poly || players.empty() || !in.empty() || out.empty()) return;
+      std::vector<std::vector<float>> l(out.size(), std::vector<float>(lead_frames));
+      lead_mix.assign(lead_frames, 0.0f);
+      for(int at = 0; at < lead_frames; at += max_block)
+      {
+        int const n = std::min(max_block, lead_frames - at);
+        instrument::compute(n);
+        for(size_t c = 0; c < out.size(); ++c) std::copy_n(out[c].data(), n, l[c].data() + at);
+        for(int i = 0; i < n; ++i) lead_mix[at + i] = sample(0, i) + sample(1, i);
+      }
+      lead_coarse.assign(lead_frames / coarse, 0.0f);
+      for(int i = 0; i < lead_frames; ++i) lead_coarse[i / coarse] += lead_mix[i];
+      lead = std::move(l);
+    }
+    void drop_lead() { lead.clear(); }
+
+    // Audio side: start where the lead continues `heard`, the last match_frames
+    // of output. If nothing in it is alike, start at the beginning.
+    void line_up(float const *heard)
+    {
+      if(lead.empty()) return;
+      float sums[match_frames / coarse]{};
+      for(int i = 0; i < match_frames; ++i) sums[i / coarse] += heard[i];
+      int at = 0;
+      float best = -1;
+      for(int k = 0; k <= (lead_frames - match_frames) / coarse; ++k)
+      {
+        float const l = likeness(sums, lead_coarse.data() + k, match_frames / coarse);
+        if(l > best) { best = l; at = k * coarse; }
+      }
+      int const from = std::max(0, at - coarse), to = std::min(lead_frames - match_frames, at + coarse);
+      best = -1;
+      for(int k = from; k <= to; ++k)
+      {
+        float const l = likeness(heard, lead_mix.data() + k, match_frames);
+        if(l > best) { best = l; at = k; }
+      }
+      lead_pos = best > 0.5f ? at + match_frames : 0;
+    }
+
+    void compute(int n)
+    {
+      int const k = lead.empty() ? 0 : std::min(n, lead_frames - lead_pos);
+      if(k <= 0) return instrument::compute(n);
+      int const rest = n - k;
+      if(rest > 0) instrument::compute(rest);
+      for(size_t c = 0; c < out.size(); ++c)
+      {
+        std::copy_backward(out[c].begin(), out[c].begin() + rest, out[c].begin() + n);
+        std::copy_n(lead[c].data() + lead_pos, k, out[c].data());
+      }
+      lead_pos += k;
     }
   };
 
@@ -105,6 +191,8 @@ namespace cfaust
     // Audio side (control side while no driver runs)
     voice *current{ nullptr }, *fading{ nullptr };
     int fade_pos{ 0 }, fade_len{ 0 };
+    float heard[match_frames]{}; // the latest output, both sides added; a ring
+    int heard_pos{ 0 };
     pattern *loop{ nullptr };
     size_t next_note{ 0 };
     double loop_start{ 0 }; // beat at which the current round of the loop began
@@ -185,10 +273,13 @@ namespace cfaust
       return latest;
     }
 
-    // Returns true if a new voice took over.
-    bool next_voice(retire_queue<voice> &retired, int fade_frames)
+    // Returns true if a new voice took over. `lined_up` says whether another slot
+    // has already lined up a voice in this block: that takes a while (0.3 ms in
+    // the JIT), so others wait for the next block.
+    bool next_voice(retire_queue<voice> &retired, int fade_frames, bool &lined_up)
     {
       if(fade_pos < fade_len) return false;
+      if(lined_up && current && !current->poly && !current->players.empty()) return false;
       if(fading)
       {
         if(!retired.push(fading)) return false;
@@ -203,6 +294,13 @@ namespace cfaust
           if(looped[p].on) v->timed.push({ note_event::on, p, looped[p].gain });
       fade_pos = 0;
       fade_len = std::max(1, fade_frames);
+      if(fading && fade_len > 1 && !v->lead.empty())
+      {
+        lined_up = true;
+        float last[match_frames];
+        std::rotate_copy(heard, heard + heard_pos, heard + match_frames, last);
+        v->line_up(last);
+      }
       return true;
     }
 
@@ -223,14 +321,17 @@ namespace cfaust
       for(int i = 0; i < n; ++i)
       {
         float const x = fade_pos < fade_len ? float(++fade_pos) / float(fade_len) : 1.0f;
+        heard[heard_pos] = 0;
         for(int c = 0; c < 2; ++c, ++o)
         {
           float s = current->sample(c, i) * x;
           if(mixing && fading) s += fading->sample(c, i) * (1.0f - x);
+          if(std::isfinite(s)) heard[heard_pos] += s;
           s *= g0 + (g1 - g0) * float(i + 1) / float(n);
           if(std::isfinite(s)) *o += s;
           else ++bad;
         }
+        heard_pos = (heard_pos + 1) % match_frames;
       }
       return bad;
     }
@@ -342,6 +443,7 @@ namespace cfaust
       unsigned head = scope_head.load(std::memory_order_relaxed);
       double const per_frame = tempo.load(std::memory_order_relaxed) / (60.0 * sr); // beats
       double const slack = per_frame * 1e-3;
+      bool lined_up = false;
       while(n > 0)
       {
         for(slot &s : slots)
@@ -349,7 +451,7 @@ namespace cfaust
           // In this order, so that a new voice gets the notes that start now, but
           // not those that end now.
           s.end_notes(beat, slack);
-          if(s.next_voice(retired, fade)) swaps.fetch_add(1, std::memory_order_relaxed);
+          if(s.next_voice(retired, fade, lined_up)) swaps.fetch_add(1, std::memory_order_relaxed);
           s.run_loop(retired_loops, beat, slack);
         }
         int m = std::min(n, max_block);
@@ -421,7 +523,7 @@ namespace cfaust
       sr = new_sr;
       for(slot &s : slots)
         for(voice *v : { s.current, s.fading, s.pending.load() })
-          if(v) v->init(sr);
+          if(v) { v->init(sr); v->drop_lead(); }
     }
   };
 
@@ -474,6 +576,11 @@ namespace cfaust
       // Run it unheard, on this thread, so that echoes and reverbs are filled.
       flush_denormals const ftz;
       for(int left = int(eng.warm_up * eng.sr); left > 0; left -= max_block) v->compute(std::min(left, max_block));
+    }
+    if(s.newest && !s.newest->players.empty())
+    {
+      flush_denormals const ftz;
+      v->render_lead();
     }
     s.newest = v;
     // A pending voice the audio side never took is still ours to free.

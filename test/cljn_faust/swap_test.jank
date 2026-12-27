@@ -1,0 +1,68 @@
+(ns cljn-faust.swap-test
+  "A new version of a steady sound has to line up with the old one, or they
+  cancel during the crossfade, which is heard as a knock."
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.synth :as y :refer [play! stop!]]))
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn left [n] (first (e/capture n)))
+(defn level [xs] (cpp/std.sqrt (/ (reduce + (map (fn [v] (* v v)) xs)) (count xs))))
+(defn db [a b] (* 20.0 (cpp/std.log10 (/ a b))))
+
+(defn swaps
+  "Swaps through the versions of `f`, at different places in the 480-frame
+  period. Returns the largest drop and rise in dB, per period, near the swaps."
+  [f]
+  (let [s (y/define! "swap/tone" (f 0))]
+    (play! s)
+    (left 24000)
+    (let [steady (level (left 4800))
+          dbs (mapcat (fn [k]
+                        (y/define! "swap/tone" (f (inc k)))
+                        (let [r (map (fn [w] (db (level w) steady)) (partition 480 120 (left 1920)))]
+                          (left (+ 4800 (* 60 k)))
+                          r))
+                      (range 9))
+          r [(reduce min dbs) (reduce max dbs)]]
+      (stop! s)
+      (left 9600)
+      r)))
+
+(defn -main [& _]
+  (e/set-gain! 1.0)
+  (e/set-fade! 20)
+  (doseq [[label f] [["sine" (fn [k] [:* (+ 0.5 (* k 1.0e-4)) [:faust "os.osc" 100]])]
+                     ["filtered saw" (fn [k] [:* 0.5 [:faust "fi.lowpass(2)" (+ 1000 k) [:faust "os.sawtooth" 100]]])]]]
+    (let [[drop rise] (swaps f)]
+      (println "   " label "drop" drop "dB, rise" rise "dB")
+      (check (str label ": level stays within 1 dB") (and (> drop -1.0) (< rise 1.0)))))
+
+  ;; Nothing alike: a new version starts at its beginning
+  (let [s (y/define! "swap/time" [:* 0.5 [:faust "no.noise"]])]
+    (play! s)
+    (left 9600)
+    (y/define! "swap/time" [:/ [:faust "ba.time"] 48000.0])
+    (check "an unlike sound starts from its beginning, without a gap"
+           (< (abs (- (last (left 4800)) (/ 4799 48000.0))) 1.0e-5))
+    (stop!)
+    (left 9600))
+
+  ;; Several at once take turns, one per block
+  (let [f (fn [i k] (y/define! (str "swap/many" i) [:* (+ 0.1 (* k 1.0e-4)) [:faust "os.osc" 100]]))]
+    (doseq [i (range 6)] (play! (f i 0)))
+    (left 9600)
+    (e/reset-stats!)
+    (doseq [i (range 6)] (f i 1))
+    (left 512)
+    (check "one is lined up per block" (= 2 (:swaps (e/stats))))
+    (left 4800)
+    (check "and all get their turn" (= 6 (:swaps (e/stats))))
+    (stop!)
+    (left 9600))
+
+  (if (zero? @failures)
+    (println "swap-test passed")
+    (println "swap-test FAILED:" @failures)))

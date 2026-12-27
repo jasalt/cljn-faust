@@ -1,6 +1,6 @@
 # Restart sounds on a swap, with a short crossfade
 
-Status: accepted, 2026-12-27
+Status: accepted, 2026-12-27; lining up added the same day after a listening test
 
 ## Context
 
@@ -43,6 +43,26 @@ so is a first `play!`.
 largest drop went from -13.5 dB to -4.1 dB with 1 s of warm-up. 20 such swaps on the null driver
 gave no xruns.
 
+## Lining up (cljn-faust-p3b.7)
+
+On a real sound card, with 0 xruns, the user heard knocks in step 4 of `cljn-faust.listen`, which
+recompiles a filtered saw 100 times. In the engine, 40 swaps of a similar sound at different places
+in its period dipped by up to 8.8 dB for about 20 ms, and a sine by up to 12.5 dB: old and new are
+out of phase and partly cancel. There were no jumps or level peaks.
+
+So the first 2304 frames (48 ms at 48 kHz) of a new version are now rendered in advance on the
+control thread. When the swap starts, the audio thread finds the place in them that looks most like
+the last 1024 frames heard, and starts there. If nothing is alike (correlation under 0.5), it starts
+at the beginning. The same 40 swaps then dip by less than 0.05 dB for both sounds. `swap-test`
+covers this; the engine before it dropped 7.9 and 11.5 dB in that test.
+
+- The search takes 0.33 ms (median) on the audio thread in the JIT, 0.06 ms with `-O2`. Only one
+  slot per block does it; others wait for the next block.
+- `ctl!` during those first 48 ms is heard only after them. Before, it took one block.
+- Not lined up: sounds played by notes, sounds with inputs, and a first `play!`.
+- Sounds repeating slower than about 37.5 times a second, or not at all (noise, chords, rhythms),
+  may still dip.
+
 ## Consequences
 
 - Editing a sound with a long echo or reverb makes its tail drop out and build up again. Keeping
@@ -51,4 +71,4 @@ gave no xruns.
 - Warm-up runs with silent input, so it doesn't fill an effect fed by `route!`. Control calls from
   other threads wait while it renders.
 
-Not tested: listening, sounds played by notes, large edits.
+Not tested: listening after lining up was added, lining up at other sample rates, sounds played by notes, large edits.

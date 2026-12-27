@@ -22,7 +22,8 @@
         in
         {
           default = pkgs.mkShellNoCC {
-            packages = [ jankPkg ];
+            # The C++ compiler is for exported programs.
+            packages = [ jankPkg pkgs.stdenv.cc ];
 
             JANK = "${jankPkg}/bin/jank";
             # Not in `packages`: the scripts pass these paths explicitly.

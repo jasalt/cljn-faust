@@ -48,6 +48,16 @@ For notes, give the sound a `gate`, and a `freq` or `note`:
 `src/cljn_faust/graph.jank` lists the expressions underneath. `[:faust "..." args]` reaches the
 whole [Faust standard library](https://faustlibraries.grame.fr).
 
+To keep a sound as a program that needs neither ClojureNative nor Faust:
+
+```clojure
+(require '[cljn-faust.export :refer [write-program!]])
+(write-program! bass "bass.cpp")
+```
+
+Then `c++ -O2 -std=c++17 bass.cpp -o bass && ./bass out.wav 5 cutoff=2000`. `./bass --info` lists
+parameters and the licences of the Faust library code in it.
+
 ## Working on it
 
 - `nix develop -c ./run-tests` runs all tests.

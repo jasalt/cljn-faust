@@ -1,0 +1,21 @@
+(ns cljn-faust.export
+  "Synths as C++ programs that need neither ClojureNative nor Faust."
+  (:require [cljn-faust.graph :as graph]
+            [cljn-faust.lower :as lower]
+            [cljn-faust.session :as session]))
+
+(cpp/raw "#include <cljn_faust/export.hpp>")
+
+(defn write-program!
+  "Writes a synth, or a graph, as one C++17 file and returns the path. The
+  program renders a 48 kHz float WAV file:
+    c++ -O2 -std=c++17 bass.cpp -o bass
+    ./bass out.wav 5 cutoff=2000
+    ./bass --info
+  Check the licences that --info lists before you share it. Notes aren't
+  supported: a gate is a parameter like any other."
+  [synth path]
+  (let [g (graph/check (or (:graph synth) synth))]
+    (session/with-session
+      (cpp/cfaust.write_program (lower/lower-graph g) path))
+    path))

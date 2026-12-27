@@ -1,0 +1,42 @@
+# Export synths as one C++ file
+
+Status: accepted, 2026-12-27
+
+## Context
+
+An exported synth must run without ClojureNative, libfaust or LLVM. Faust can print a graph as a
+C++ class, but the class expects `dsp`, `UI` and `Meta` from Faust's headers. Also,
+`createSourceFromBoxes` can return an error message as if it were source, leaving its error string
+empty. We saw that for an ill-typed box.
+
+## Decision
+
+- `cljn-faust.export/write-program!` writes one C++17 file: our own small versions of those three
+  classes, Faust's generated class, and a `main` that renders a float WAV at 48 kHz.
+- The box type is checked before generating, and the result must contain the class. Otherwise it
+  throws and writes no file.
+- Parameters are given as `name=value`, with the same names and limits as `ctl!`.
+- `--info` lists the parameters and the licences Faust records for the library code used. The code
+  is a mix, for example LGPL with an exception and STK-4.3. Whoever shares an export must check them.
+- The dev shell now includes a C++ compiler, used by the test.
+
+## Evidence
+
+`export-test` builds each program with GCC 16.2 at `-O2`, renders 2 s, and compares every sample
+with the LLVM backend:
+
+| Synth | Largest difference |
+|---|---|
+| bass | 3.0e-7 |
+| drums | 8.4e-5 |
+| pad, with reverb | 2.6e-4 |
+
+The test allows 1e-3. We didn't look into why pad and drums differ more. `ldd` shows only the C and
+C++ runtime libraries. The programs are 50 to 70 KB.
+
+## Consequences
+
+- Exports don't play notes or live audio. The CLAP plugin (cljn-faust-292.2) needs its own shell
+  around the same generated class, and note handling.
+
+Not tested: other compilers, macOS, Windows, renders longer than 2 s.

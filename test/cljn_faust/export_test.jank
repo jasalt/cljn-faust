@@ -1,0 +1,71 @@
+(ns cljn-faust.export-test
+  (:require [cljn-faust.export :refer [write-program!]]
+            [cljn-faust.lower :as l]
+            [cljn-faust.session :as s]
+            [cljn-faust.sounds :as x]
+            [example-synths :as ex]))
+
+(cpp/raw "#include <cljn_faust/export_check.hpp>")
+
+(def failures (atom 0))
+(defn check [label ok]
+  (println (if ok "ok  " "FAIL") label)
+  (when-not ok (swap! failures inc)))
+(defn error-of [f]
+  (try (f) nil
+       (catch cpp/std.exception e (str (cpp/.what e)))
+       (catch cpp/jank.runtime.object_ref e (str (ex-message e)))))
+(defn sh [& parts] (cpp/cfaust_test.shell (apply str parts)))
+(defn slurp-file [path] (str (cpp/cfaust_test.slurp path)))
+
+(def dir "target/export-test/")
+(defn build! [synth n]
+  (write-program! synth (str dir n ".cpp"))
+  (zero? (sh "c++ -O2 -std=c++17 -Wall -Wno-unused " dir n ".cpp -o " dir n)))
+
+(defn difference
+  "Between 2 s of an exported program and the live compiler."
+  [graph n args]
+  (let [p (l/compile-graph graph)]
+    (s/init! p 48000)
+    (s/render p 96000 0.0)
+    (let [code (sh dir n " " dir n ".wav 2 " args)
+          d (if (zero? code) (cpp/cfaust_test.wav_difference (str dir n ".wav") p) 1000.0)]
+      (s/free! p)
+      (println "    " n "largest difference" d)
+      d)))
+
+(def tuned (fn [cutoff] {:inputs [] :outputs [(x/lowpass cutoff (x/saw 1234.5))]}))
+
+(defn -main [& _]
+  (sh "mkdir -p " dir)
+  (doseq [[n synth] [["bass" ex/bass] ["pad" ex/pad] ["drums" ex/drums]]]
+    (check (str n " builds") (build! synth n))
+    (check (str n " matches the live version") (< (difference (:graph synth) n "") 1.0e-3)))
+
+  (check "a graph works too" (build! (tuned [:slider "cutoff" 500 50 8000 1]) "tuned"))
+  (check "name=value sets a parameter" (< (difference (tuned 2000) "tuned" "cutoff=2000") 1.0e-3))
+  (check "and it matters" (> (difference (tuned 500) "tuned" "cutoff=2000") 0.01))
+  (check "bad arguments are errors"
+         (every? (fn [a] (not (zero? (sh dir "tuned " a " 2>/dev/null"))))
+                 ["" "x.wav" (str dir "x.wav nope") (str dir "x.wav 1 nope=1") (str dir "x.wav 1 cutoff=abc")
+                  "/nonexistent/x.wav 1"]))
+
+  (sh dir "bass --info > " dir "info.txt")
+  (let [info (slurp-file (str dir "info.txt"))]
+    (check "--info lists parameters and licences" (and (re-find #"cutoff 1500 100 8000" info) (re-find #"LGPL|STK" info))))
+  (sh "ldd " dir "pad > " dir "ldd.txt")
+  (let [libs (slurp-file (str dir "ldd.txt"))]
+    (println libs)
+    (check "needs no Faust, LLVM or ClojureNative" (and (re-find #"libc" libs) (not (re-find #"faust|llvm|LLVM|clang|jank" libs)))))
+
+  (check "a bad graph is an error, not a file"
+         (and (error-of #(write-program! {:inputs [] :outputs [[:faust "os.osc"]]} (str dir "bad.cpp")))
+              (= "" (slurp-file (str dir "bad.cpp")))))
+  (check "an ill-typed box is an error"
+         (re-find #"sequential composition" (or (error-of #(s/with-session (cpp/cfaust.box_source (s/seq-box (s/wire) (s/par-box (s/wire) (s/wire)))))) "")))
+  (check "an unwritable path is an error" (re-find #"can't write" (or (error-of #(write-program! ex/bass "/nonexistent/x.cpp")) "")))
+
+  (if (zero? @failures)
+    (println "export-test passed")
+    (println "export-test FAILED:" @failures)))

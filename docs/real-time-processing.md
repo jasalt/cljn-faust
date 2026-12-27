@@ -1,0 +1,123 @@
+# Can ClojureNative run part of the audio callback?
+
+Research plan, 2026-12-27 · Beads `cljn-faust-wly` · **No candidate has been tested yet.**
+
+Can we write a numerical kernel in ClojureNative and call it from an ordinary, unregistered
+native thread with no dependency on the Clojure runtime, while matching C++ output and timing?
+Answer separately for JIT, dynamic AOT and static AOT. An AOT-only result is useful, but is not
+permission to run that code from the live REPL. A documented **no** is a successful result.
+
+## Boundary and existing evidence
+
+`native/cljn_faust/engine.hpp`: PortAudio's `pa_callback` and the paced null driver call
+`engine::render`. The callback receives borrowed buffers. It advances the clock, splits blocks
+at note boundaries, mixes slots, ramps gain, clips stereo output and publishes scope and recording
+data. C++ owns the voices and queues. Compilation, allocation and reclamation stay off this path.
+Keep this implementation as the default and oracle. Do not register an audio thread with the GC,
+call a Var, or re-evaluate code while a pointer to that code is in use.
+
+The [swap ADR](adr/2026-12-27-state-across-swaps.md) reports about 0.33 ms median for **the whole
+alignment search** in the JIT and 0.06 ms at `-O2`, not for one correlation. The [loop ADR](adr/2026-12-27-note-loops.md)
+measures dense scheduling. Neither measures ClojureNative kernels. The engine's `:max-block-ms`
+is elapsed time inside `render`; it does not include late callback entry. Null-driver xruns and
+PortAudio's reported underflows/overflows are different observations. Record both separately.
+
+## 1. Offline baseline (`wly.1`)
+
+Build a standalone `spikes/rt_kernels.jank` and `spikes/rt_kernels.hpp` harness, not a second
+engine. Proposed entry point: `./dev rt-kernels baseline`. Use the production `likeness` directly.
+For the output loop, start with a test-only reference and compare against captured engine output
+before considering extraction. No audio device is needed.
+
+| Order | Contract | Cases and checks |
+|---|---|---|
+| A | `float(const float*, const float*, int)` like `cfaust::likeness` | 256 coarse and 1024 full samples. Identical, inverted, DC-shifted, scaled, unrelated, silent, near the variance floor and phase-shifted periodic inputs. Compare scores and the selected lead offset, including the 0.5 acceptance threshold. |
+| B | `float(const float*, float*, int, float gain, float step)` | Interleaved stereo gain and clipping, returning final gain. Advance once per frame **before** scaling both channels. Test 0, 1, 7, 64, 100, 128 and 256 frames, rising/falling ramps, signed zero, clipping boundaries and asymmetric channels. Split a 1000-frame driver buffer without restarting the ramp. |
+| C | Whole search using A; then stereo mix/crossfade if justified | 321 coarse scores and up to nine fine scores per search. Include aligned and opposing phases, near ties, swaps during fades and a batch of six replacements. Keep the one-search-per-driver-block rule. |
+
+Use deterministic ramps, impulses and seeded noise; record seed and input hashes. Preallocate
+inputs, outputs, guard regions and timing arrays. Vary inputs and consume a checksum outside the
+timed section to detect dead-code elimination. Match the engine's floating-point environment
+(including denormal flushing), compiler flags and evaluation order. No fast-math. Check guard
+regions and input immutability. Require bit equality for simple gain/clipping and absolute score
+error ≤ 1e-5 for finite correlations; investigate any changed offset or acceptance decision even
+within tolerance. Test subnormals, infinities and both NaN signs in native fixtures only; never
+box NaN results. Compare exceptional classifications with the reference, not a numeric tolerance.
+
+## 2. Can the compiler emit a usable entry point? (`wly.2`)
+
+First run on the **control thread**. Compare the same algorithm in these forms:
+
+1. Existing inline C++ and the same C++ through a fixed native function pointer (dispatch cost).
+2. Idiomatic ClojureNative `defn` as an offline comparison, not presumed callback-safe.
+3. Explicit native types, local arithmetic and pointer access via `cpp/` interop. Investigate
+   `../clojurenative/book/src/cpp-interop/dsl.md` for type/value expressions; don't assume the
+   DSL can define an unboxed function. A C++ body hidden in a header is still the C++ baseline.
+
+For each version record compiler revision, runtime, optimisation, actual emitted signature and
+how the entry point is obtained. Compare default JIT and `JANK_FLAGS=-O2` separately; `./dev`
+uses `-O2` for AOT. Inspect emitted IR or generated C++ and disassembly including callees
+(`nm -C`, `objdump -drC` on the AOT program). Investigate available JIT dump support first;
+AOT disassembly cannot establish JIT safety. Save exact commands and annotated excerpts.
+
+**Stop a variant here** unless a typed native caller can invoke it with only raw pointers and
+scalars, with known code lifetime and bounded work. Reject boxing, GC roots or safepoints,
+thread attachment, Var lookup, runtime dispatch, lazy compilation, throwing paths, static
+initialization guards, locks and uninspectable callees. No casts between incompatible signatures.
+An unavailable inspection path is inconclusive, not a pass. If nothing qualifies, write the ADR
+now, mark downstream tasks blocked or superseded and retain C++.
+
+## 3. Isolated native worker (`wly.3`)
+
+Only after the audit, run a separate process with an ordinary `std::thread` and no device.
+Resolve and pin executable code on the control side. Pass stable buffers and a fixed typed
+pointer, join the worker before unloading code or destroying state. Start with one call on a
+fresh worker; report cold and steady-state separately. No printing or dynamic containers in the
+worker loop. Use an external timeout for hangs and crashes.
+
+- **Instrumented build:** count per-thread allocations and frees (C, C++ and GC entry points),
+  blocking calls, runtime transitions and unexpected syscalls. Validate probes with deliberate
+  allocation, lock and runtime calls in a separate safe control fixture. Report interception
+  gaps, including inlined or hidden symbols. Require zero forbidden calls on the worker, even
+  on first use. Check buffer lifetimes and races in separate sanitizer runs where supported.
+- **Timing build:** disable instrumentation. Use a native monotonic clock, measure timer overhead,
+  warm up for 1000 calls and collect at least 100,000 calls per variant per run. Batch tiny
+  operations for throughput, but measure individual searches and blocks for latency. Alternate
+  baseline/candidate order over five paired runs. Repeat under concurrent REPL allocation,
+  forced GC and libfaust compilation, following `spikes/concurrent.jank`. Never redefine the
+  candidate itself. Record p50, p99, p99.9, maximum, CPU time and missed deadlines per run.
+- **Proposed gate:** no correctness or safety failures; median and p99.9 for a complete search
+  or output block no more than 10% above matched pointer-call C++ in at least four of five pairs.
+  Report all outliers. If noise dominates or baseline misses deadlines, repeat under controlled
+  load and mark unresolved results inconclusive. A fast average cannot offset a safety failure.
+
+## 4. Integration and decision (`wly.4`)
+
+Try one passing kernel at a time behind an opt-in test build. Select its pointer once before
+starting the driver; change it only after stopping and joining. Keep C++ responsible for the
+PortAudio ABI, timing, atomics, queues, scope, recording, voice retirement and Faust calls.
+Do not move scheduling or voice allocation based on numerical-kernel results. Those require
+separate bounds and ownership studies. A fully ClojureNative callback is a separate decision.
+
+At 48 kHz the budgets are **1.333, 2.667 and 5.333 ms** at 64, 128 and 256 frames respectively.
+Measure render duration and callback entry lateness separately using preallocated native traces.
+Run paired C++/candidate trials with silence, steady output, 16 dense loop slots, repeated
+recompiles, phase alignment, routing and recording. Include GC/compile stress and a 10-minute
+paced null-driver soak per supported block size. Require no deadline misses, xruns, new bad
+samples, audio-thread frees or dropped recording frames; target p99.9 render time below 75% of
+the budget. Confirm `swap-test` level bounds and `loop-test` exact frames, including short blocks.
+A baseline failure is not grounds to relax the threshold.
+
+Run `./verify full` and targeted `AOT=dynamic` and `AOT=static` checks per [testing.md](testing.md).
+Then request a low-volume Fedora host A/B run of `cljn-faust.listen`, especially step 4, with
+actual sample rate, device, block sizes and PortAudio stats. No host evidence means no deployment
+recommendation. Keep the C++ fallback. Do not change the default without a separate review.
+
+## Evidence to publish
+
+Save raw EDN summaries under `docs/benchmarks/` with revision, CPU/VM, OS, compiler and Faust
+versions, flags, workload, seed, sample rate, block size, repetitions, warm-up, timing units,
+percentiles, maxima, probe coverage and failures. Run one timing job at a time, outside the live
+REPL. Write a dated ADR with a per-mode decision (eligible, rejected, inconclusive), the first
+failed gate, reproducible commands, untested paths and rollback. Finite tests cannot prove a
+hard real-time guarantee. Draft upstream reports only for isolated reproducible compiler issues.

@@ -127,6 +127,13 @@ MIDI input is left out until someone can test it with a keyboard.
 **Done when** loops play in time, can be replaced while they sound, and a session can be kept as a
 file.
 
+### Real-time processing research
+
+[Research plan](docs/real-time-processing.md) (`cljn-faust-wly`): can ClojureNative numerical
+kernels run without the Clojure runtime on an unregistered audio thread? Start offline with
+waveform correlation and stereo gain. Keep the C++ callback unless the evidence supports a
+separate decision. A reproducible negative result is useful too.
+
 ## 5. Measurements to keep
 
 Compile time (first, repeat, cached), edit-to-sound time, render time relative to real time, worst

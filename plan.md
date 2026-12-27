@@ -115,7 +115,7 @@ research, not a promise.
 
 Standalone C++ export, CLAP plugin, and a UI built on `../cljn-qt`.
 **Done when** an exported synth matches the live one offline and runs without ClojureNative, libfaust
-or LLVM. Reached for programs and CLAP plugins in our test host; no real plugin host tried yet. The
+or LLVM. Reached for programs and CLAP plugins in our test host and in Qtractor. The
 UI works offscreen ([ADR](docs/adr/2026-12-27-live-ui.md)); nobody has used it on a desktop yet.
 
 ### Phase 5: Playing music

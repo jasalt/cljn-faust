@@ -46,6 +46,19 @@ not applicable. On `room` it sometimes warns that denormal input is slow (3.0 ti
 a warning in 2 of 8 repeats). The plugin sets flush-to-zero, and rendering 20 million frames took
 0.21 to 0.24 s with either normal or denormal input, so we take it for timing noise.
 
+`spikes/qtractor-host` runs two of them in Qtractor 1.6.4, a real host, on JACK's dummy driver at
+48 kHz with 256-frame blocks. The probe instrument plays into the room effect, and the recorded
+output is checked. Both load, notes start and end, and automation changes a parameter. A project
+saved by Qtractor sounds the same when reopened. With its automation removed, the effect still gets
+its value back from the plugin's saved state. Two full runs passed.
+
+Seen in Qtractor, from a trace of the events it sends:
+
+- Automation was heard 1345 to 2625 frames after its place. The plugin applies an event at the frame
+  it is given; Qtractor sent these late, at the start of a block.
+- A note at the very start of the project is cut off, because note-offs follow it in the same block.
+- Values that a project has only in `<params>`, without plugin state, don't reach the plugin.
+
 The plugins are 72 to 84 KB and need only the C and C++ runtime libraries.
 
 ## Consequences
@@ -59,4 +72,4 @@ The plugins are 72 to 84 KB and need only the C and C++ runtime libraries.
 - The validator isn't in our nixpkgs. The test uses `$CLAP_VALIDATOR`, `PATH` or the build in
   `../planet-synth`, and says so when it skips it.
 
-Not tested: a real plugin host, listening, other compilers, macOS, Windows, aarch64.
+Not tested: hosts other than Qtractor, a plugin host with a sound card, listening, other compilers, macOS, Windows, aarch64.

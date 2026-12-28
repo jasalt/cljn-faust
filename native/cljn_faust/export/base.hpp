@@ -1,10 +1,9 @@
 // The parts of Faust's headers that generated code and instrument.hpp need.
+#pragma once
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
-#include <fstream>
-#include <iostream>
 #include <string>
 #include <vector>
 

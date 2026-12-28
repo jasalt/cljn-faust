@@ -99,6 +99,16 @@ parameters and the licences of the Faust library code in it.
 c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -I $CLAP_PREFIX/include keys.cpp -o keys.clap
 ```
 
+To use a sound inside another C++ program, write only its class, and once the header it needs:
+
+```clojure
+(require '[cljn-faust.export :refer [write-dsp! write-dsp-support!]])
+(write-dsp-support! "cljn_faust_dsp.hpp")
+(write-dsp! bass "bass.hpp" {:class "bass" :namespace "my_app"})
+```
+
+`:double?` calculates in double precision; `:base` and `:include` set another base class.
+
 For a window with sliders, a scope and the last error, put
 [cljn-qt](https://github.com/jasalt/cljn-qt) next to this project and use the `ui` shell:
 

@@ -41,6 +41,19 @@ After moving assembly to ClojureNative, all four program sources and six plugin 
 byte-identical to the previous JIT outputs in JIT, dynamic AOT and static AOT. Both export suites
 passed in each mode. This comparison did not measure export speed or test a DAW.
 
+## Headers for other programs (cljn-faust-jpf, 2026-12-28)
+
+`write-dsp!` writes only the generated class, for a program with its own engine, such as
+planet-synth. `write-dsp-support!` writes the small `dsp`, `UI` and `Meta` classes once, so that
+several generated classes can be used together. Faust's own options set the class name, namespace,
+base class and double precision.
+
+Faust's include guard has only the class name. Two classes with one name in different namespaces
+would then leave one out without an error, so we add the namespace to the guard.
+
+`export-test` builds three such headers into one program from two source files, with GCC. Two are
+compared with the LLVM backend; the third calls a member function of its base class.
+
 ## Consequences
 
 - Exports don't play notes or live audio. The CLAP plugin (cljn-faust-292.2) needs its own shell

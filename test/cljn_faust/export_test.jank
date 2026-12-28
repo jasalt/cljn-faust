@@ -1,7 +1,7 @@
 (ns cljn-faust.export-test
   (:require [cljn-faust.check :refer [check error-of finish!]]
             [cljn-faust.test-io :as io :refer [sh]]
-            [cljn-faust.export :refer [write-program!]]
+            [cljn-faust.export :refer [write-dsp! write-dsp-support! write-program!]]
             [cljn-faust.lower :as l]
             [cljn-faust.session :as s]
             [cljn-faust.sounds :as x]
@@ -27,9 +27,47 @@
 
 (def tuned (fn [cutoff] {:inputs [] :outputs [(x/lowpass cutoff (x/saw 1234.5))]}))
 
+(defn header-difference
+  "Between output k of dsp_check.cpp and the live compiler."
+  [graph k]
+  (let [p (l/compile-graph graph)
+        wav (str dir "dsp" k ".wav")]
+    (s/init! p 48000)
+    (s/render p 96000 0.25)
+    (let [d (if (zero? (sh dir "dsp " k " " wav)) (cpp/cfaust_test.wav_difference wav p) 1000.0)]
+      (s/free! p)
+      (println "     header" k "largest difference" d)
+      d)))
+
+(defn check-headers []
+  (let [low {:inputs [:x] :outputs [(x/lowpass [:slider "cutoff" 900 50 8000 1] [:+ :x (x/saw 220)])]}
+        sine {:inputs [] :outputs [[:faust "os.osc" 440]]}
+        ;; hosted: a member function of the base class, called from the graph
+        twice {:inputs [:x] :outputs [[:faust "ffunction(float twice(float), \"\", \"\")" :x]]}]
+    (write-dsp-support! (str dir "cljn_faust_dsp.hpp"))
+    (write-dsp! low (str dir "one.hpp") {:class "sound" :namespace "one"})
+    (write-dsp! sine (str dir "two.hpp") {:class "sound" :namespace "two::inner" :double? true})
+    (write-dsp! twice (str dir "three.hpp") {:class "hosted" :base "host::base" :include "dsp_check_base.hpp"})
+    (check "headers build together, from two files"
+           (zero? (sh "c++ -O2 -std=c++17 -Wall -I " dir " -I test/cljn_faust test/cljn_faust/dsp_check.cpp"
+                      " -DSECOND_FILE -c -o " dir "dsp2.o && "
+                      "c++ -O2 -std=c++17 -Wall -I " dir " -I test/cljn_faust test/cljn_faust/dsp_check.cpp "
+                      dir "dsp2.o -o " dir "dsp")))
+    (check "a class with an input matches the live version" (< (header-difference low 0) 1.0e-3))
+    (check "a double precision class matches too" (< (header-difference sine 1) 1.0e-3))
+    (check "a graph can call its base class" (zero? (sh dir "dsp 2 " dir "dsp2.wav")))
+    (let [text (slurp (str dir "one.hpp"))]
+      (write-dsp! low (str dir "one.hpp") {:class "sound" :namespace "one"})
+      (check "the same graph gives the same file" (= text (slurp (str dir "one.hpp")))))
+    (check "bad names are errors"
+           (every? (fn [o] (error-of #(write-dsp! sine (str dir "bad.hpp") o)))
+                   [{} {:class "a b"} {:class "a::b"} {:class "a" :namespace "1x"} {:class "a" :base "b;"}]))
+    (check "and write no file" (not (io/exists? (str dir "bad.hpp"))))))
+
 (defn -main [& _]
   (io/mkdir! dir)
   (io/remove! (str dir "bad.cpp"))
+  (io/remove! (str dir "bad.hpp"))
   (doseq [[n synth] [["bass" ex/bass] ["pad" ex/pad] ["drums" ex/drums]]]
     (check (str n " builds") (build! synth n))
     (check (str n " matches the live version") (< (difference (:graph synth) n "") 1.0e-3)))
@@ -49,6 +87,8 @@
   (let [libs (slurp (str dir "ldd.txt"))]
     (println libs)
     (check "needs no Faust, LLVM or ClojureNative" (and (re-find #"libc" libs) (not (re-find #"faust|llvm|LLVM|clang|jank" libs)))))
+
+  (check-headers)
 
   (check "a bad graph is an error, not a file"
          (and (error-of #(write-program! {:inputs [] :outputs [[:faust "os.osc"]]} (str dir "bad.cpp")))

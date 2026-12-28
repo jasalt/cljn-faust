@@ -1,6 +1,6 @@
 (ns cljn-faust.export
-  "Synths as C++ programs and CLAP plugins that need neither ClojureNative nor
-  Faust."
+  "Synths as C++ programs, CLAP plugins and headers that need neither
+  ClojureNative nor Faust."
   (:require [clojure.string :as str]
             [cljn-faust.graph :as graph]
             [cljn-faust.lower :as lower]
@@ -41,6 +41,57 @@
                 "// Run ./synth --info for parameters and the licences of the Faust library code.\n"
                 (common-source) dsp "\n" (header-part (str cpp/cfaust.wav_text))))
     path))
+
+(defn check-name
+  "Returns s if it is a C++ name, or names joined with :: when nested? is true."
+  [option s nested?]
+  (when-not (and (string? s)
+                 (re-matches (if nested? #"[A-Za-z_]\w*(::[A-Za-z_]\w*)*" #"[A-Za-z_]\w*") s))
+    (throw (ex-info (str option " must be a C++ name, got " (pr-str s)) {option s})))
+  s)
+
+(defn write-dsp!
+  "Writes only the generated C++ class of a synth, or a graph, as a header for
+  use in another C++17 program, and returns the path. Options:
+    :class      its name, required.
+    :namespace  such as \"my_app::sounds\"; by default none.
+    :base       its base class, by default \"dsp\". [:faust \"ffunction(...)\"]
+                can call member functions of the base class.
+    :include    the header that defines the base class, dsp, UI and Meta; by
+                default \"cljn_faust_dsp.hpp\", which write-dsp-support! writes.
+    :double?    calculates in double. Samples and controls stay float.
+  Inputs and outputs are in the order of the graph, but Faust drops trailing
+  inputs that no output uses. Check the licences in the declare lines before
+  you share it."
+  [synth path {:keys [class namespace base include double?]}]
+  (let [class (check-name :class class false)
+        namespace (if namespace (check-name :namespace namespace true) "")
+        base (check-name :base (or base "dsp") true)
+        include (or include "cljn_faust_dsp.hpp")
+        g (graph/check (or (:graph synth) synth))
+        src (session/with-session
+              (str (cpp/cfaust.dsp_source (lower/lower-graph g) class base namespace (boolean double?))))
+        ;; Faust's include guard has only the class name, so that a second class
+        ;; with this name in another namespace would be left out.
+        guard (str "__" class "_H__")
+        src (if (= "" namespace)
+              src
+              (str/replace src guard (str "__" (str/replace namespace "::" "_") guard)))]
+    (cpp/cfaust.write_text
+      path (str "// Made by cljn-faust. Do not edit.\n"
+                "// Licences of the Faust library code are in the declare(...) lines below.\n"
+                "#pragma once\n\n#include \"" include "\"\n\n" src))
+    path))
+
+(defn write-dsp-support!
+  "Writes the header that classes from write-dsp! need, and returns the path.
+  One copy serves any number of them. It defines dsp, UI and Meta, so don't use
+  it together with Faust's own headers."
+  [path]
+  (cpp/cfaust.write_text
+    path (str "// Made by cljn-faust. Do not edit.\n" licence-note
+              "#pragma once\n\n" (header-part (str cpp/cfaust.base_text))))
+  path)
 
 (defn quoted [s]
   ;; Keep each metadata field in a single C++ string literal.

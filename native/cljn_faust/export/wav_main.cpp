@@ -1,4 +1,8 @@
 // The main of an exported program.
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+
 struct licences : Meta
 {
   void declare(char const *key, char const *value) override

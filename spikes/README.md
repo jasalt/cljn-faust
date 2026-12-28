@@ -15,6 +15,9 @@ Throwaway probes behind the ADRs in `docs/adr/`. Not project code.
 - `qtractor-host`, `qtractor_host.py`: exported CLAP plugins in Qtractor, without a screen or a sound
   card. Run `nix develop -c ./run-tests clap-test` first; it builds the plugins. Needs write access
   to `/dev/snd/seq` (kernel module `snd-seq`). Results are in the CLAP export ADR.
+- `qtractor-gui`, `qtractor_gui.py`: the windows of exported plugins in Qtractor, on a virtual screen.
+  It has a PipeWire of its own, and `fake_alsa_seq.c` stands in for the ALSA sequencer, so it needs
+  no access to `/dev/snd`.
 
 ```sh
 nix develop -c ./dev angles

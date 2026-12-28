@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Opens the windows of exported plugins in Qtractor and drags their knobs, on a
+# virtual screen, with a private PipeWire and a stand-in for the ALSA sequencer.
+#   nix develop -c ./run-tests clap-test   # builds the plugins
+#   nix develop -c spikes/qtractor-gui     # pictures go to target/qtractor-gui
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${MESA_PREFIX:?run inside the dev shell: nix develop}"
+dir=$PWD/target/qtractor-gui
+rm -rf "$dir"
+mkdir -p "$dir/home"
+mkdir -m 700 "$dir/run"
+cc -shared -fPIC -Wall spikes/fake_alsa_seq.c -o "$dir/fake_alsa_seq.so"
+export NIX_CONFIG='extra-experimental-features = nix-command flakes'
+pkgs=$(nix eval --raw --impure --expr '(builtins.getFlake (toString ./.)).inputs.nixpkgs.outPath')
+unset WAYLAND_DISPLAY PIPEWIRE_REMOTE
+export LD_LIBRARY_PATH=$MESA_PREFIX/lib LIBGL_DRIVERS_PATH=$MESA_PREFIX/lib/dri GALLIUM_DRIVER=softpipe LIBGL_ALWAYS_SOFTWARE=1
+exec nix shell "$pkgs#qtractor" "$pkgs#pipewire" "$pkgs#pipewire.jack" "$pkgs#xvfb-run" "$pkgs#xdotool" "$pkgs#imagemagick" "$pkgs#python3" \
+  -c xvfb-run -a -s '-screen 0 1280x900x24' python3 spikes/qtractor_gui.py

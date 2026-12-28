@@ -27,6 +27,8 @@ a plugin window made with Dear ImGui and Pugl.
 modes. `clap-test` embeds two instances in `clap_gui_host.cpp`: dragging, gestures, a host that
 refuses events, automation, resizing, hiding, closing during a drag and reopening.
 
+`spikes/qtractor-gui` opens two plugin windows in Qtractor 1.6.4. Dragging changes the values that
+Qtractor saves, the window follows a resize, and closing and reopening three times works.
 clap-validator reports no failures for the two plugins with windows that it was given.
 
 | | Time or size |
@@ -44,4 +46,5 @@ These are single runs, with software drawing.
   system's libGL and libX11; one built in the dev shell refers to those in the Nix store.
 - No keyboard for notes, no display scaling, no custom layouts.
 
-Not tested: a real desktop, a GPU driver, a person using the mouse, XWayland.
+Not tested: a real desktop, a GPU driver, a person using the mouse, XWayland, hosts other than
+Qtractor. The Qtractor test had a stand-in for the ALSA sequencer and played no notes.

@@ -34,6 +34,13 @@ queue, the handover or the recorder ring made it fail each time. Not covered: li
 compiled code (plain C++ sounds stand in), ClojureNative and its garbage collector, PortAudio, and
 changes of sample rate. Only what happens in a run is checked.
 
+## Windows in Qtractor
+
+`nix develop -c spikes/qtractor-gui`, about 40 s, after `clap-test` has built the plugins. It opens
+two plugin windows in Qtractor on a virtual screen, drags their knobs, and checks the values that
+Qtractor saves. Run it after changing `export/clap_gui.hpp` or `gui/`. Pictures go to
+`target/qtractor-gui`.
+
 ## Sound card
 
 `nix develop -c ./dev cljn-faust.listen [block size]`, about 40 s; turn the volume down first. It

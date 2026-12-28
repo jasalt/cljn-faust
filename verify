@@ -28,7 +28,8 @@ case $mode in
         src/cljn_faust/sounds.jank|examples/example_synths.jank) tests+=(sounds-test) ;;
         src/cljn_faust/synth.jank) tests+=(synth-test poly-test loop-test route-test) ;;
         src/cljn_faust/ui.jank|examples/live_window.jank|native/cljn_faust/gui/live.*|native/cljn_faust/gui/engine_link.hpp) tests+=(ui-test) ;;
-        native/cljn_faust/gui/*|scripts/build-gui) tests+=(ui-test) ;;
+        native/cljn_faust/gui/*|scripts/build-gui) tests+=(ui-test clap-test) ;;
+        test/cljn_faust/clap_*.cpp) tests+=(clap-test) ;;
         src/cljn_faust/export.jank|native/cljn_faust/export.hpp|native/cljn_faust/export/*) tests+=(export-test clap-test) ;;
         src/cljn_faust/engine.jank|native/cljn_faust/engine.hpp) tests+=(engine-test swap-test params-test loop-test poly-test route-test record-test warm-up-test) ;;
         native/cljn_faust/recorder.hpp) tests+=(record-test) ;;

@@ -101,6 +101,14 @@ parameters and the licences of the Faust library code in it.
 c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -I $CLAP_PREFIX/include keys.cpp -o keys.clap
 ```
 
+`:gui? true` gives the plugin a window with a knob or switch per parameter, on Linux with X11 or
+XWayland. Building it also needs Pugl and Dear ImGui, which the dev shell has:
+
+```sh
+scripts/build-gui
+c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -I $CLAP_PREFIX/include keys.cpp $(scripts/build-gui --flags) -o keys.clap
+```
+
 To use a sound inside another C++ program, write only its class, and once the header it needs:
 
 ```clojure

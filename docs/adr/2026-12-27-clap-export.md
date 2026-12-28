@@ -68,7 +68,8 @@ The plugins are 72 to 84 KB and need only the C and C++ runtime libraries.
 - A plugin built in the dev shell needs a recent libstdc++ (`GLIBCXX_3.4.32`). Build it on the
   target system for older ones.
 - More than 256 note events at one frame are dropped, without an error.
-- No note expressions, pitch bend, sustain pedal, MIDI channels, tail reporting or plugin window.
+- No note expressions, pitch bend, sustain pedal, MIDI channels or tail reporting. A window is
+  optional; see [shared-window](2026-12-28-shared-window.md).
 - The validator isn't in our nixpkgs. The test uses `$CLAP_VALIDATOR`, `PATH` or the build in
   `../planet-synth`, and says so when it skips it.
 

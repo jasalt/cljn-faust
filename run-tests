@@ -28,9 +28,9 @@ run_one() {
   if [[ $t == native-test && ${AOT:-} == static ]]; then
     echo "SKIPPED: native-test needs eval, which static programs don't have"; return 0
   fi
-  # A screen of its own, drawn without a GPU. SHOW=1 uses the real one.
+  # A screen of their own, drawn without a GPU. SHOW=1 uses the real one.
   local screen=()
-  if [[ $t == ui-test && -z ${SHOW:-} ]]; then
+  if [[ $t == ui-test || $t == clap-test ]] && [[ -z ${SHOW:-} ]]; then
     screen=(env -u WAYLAND_DISPLAY GALLIUM_DRIVER=softpipe LIBGL_ALWAYS_SOFTWARE=1
       "$XVFB_RUN" -a -s '-screen 0 1280x900x24')
   fi

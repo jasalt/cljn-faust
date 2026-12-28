@@ -116,7 +116,20 @@
   (host! "probe" 200 100 "param:0:level:7" "on:0:50:1")
   (check "values are limited to their range" (close? 0.5 (at 50)))
 
-  (doseq [n ["bass" "pad" "drums" "room" "organ" "probe"]] (validate! n))
+  ;; With a window
+  (doseq [[n synth opts] [["bass" ex/bass {}] ["organ" organ {:voices 4}] ["probe" probe {:voices 2}] ["room" room {}]]]
+    (write-plugin! synth (str dir n "-gui.cpp") (assoc opts :gui? true :id (str "org.example." n "-gui") :name (str n "-gui")))
+    (check (str n "-gui builds")
+           (zero? (sh "c++ -O2 -std=c++17 -shared -fPIC -fvisibility=hidden -Wall -Wextra -I \"$CLAP_PREFIX/include\" "
+                      dir n "-gui.cpp $(scripts/build-gui --flags) -o " dir n "-gui.clap"))))
+  (check "a window doesn't change the sound"
+         (and (host! "bass-gui" 96000 512) (< (difference ex/bass 96000 0.0) 1.0e-3)))
+  (check "the window host builds"
+         (zero? (sh "c++ -O1 -std=c++17 -Wall -I \"$CLAP_PREFIX/include\" $(scripts/build-gui --flags) "
+                    "test/cljn_faust/clap_gui_host.cpp -o " dir "gui-host -ldl")))
+  (check "the window works in a host" (zero? (sh dir "gui-host " dir "bass-gui.clap")))
+
+  (doseq [n ["bass" "pad" "drums" "room" "organ" "probe" "bass-gui" "room-gui"]] (validate! n))
 
   (sh "ldd " dir "organ.clap > " dir "ldd.txt; nm -D --defined-only " dir "organ.clap > " dir "nm.txt; ls -l " dir "*.clap")
   (let [libs (slurp (str dir "ldd.txt"))]

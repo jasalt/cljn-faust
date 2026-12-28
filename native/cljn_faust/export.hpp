@@ -31,6 +31,14 @@ namespace cfaust
 #embed "export/clap_main.cpp"
     , 0
   };
+  inline constexpr char gui_text[] = {
+#embed "gui/window.hpp"
+    ,
+#embed "gui/panel.hpp"
+    ,
+#embed "export/clap_gui.hpp"
+    , 0
+  };
 #pragma clang diagnostic pop
 
   // The C++ class of a box, by default as our own templates expect it. ns may be

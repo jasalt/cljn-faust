@@ -18,8 +18,8 @@ See `verify` for the map. Unknown code paths or removed tests trigger `full`; do
 files are ignored. No code changes selects `quick`. After committing, pass paths explicitly.
 
 **Before a milestone**, run `full` and both AOT modes for compilation-sensitive changes. Static
-skips `native-test` (needs `eval`). Tests don't require a screen or a sound card: `ui-test`
-gets a virtual screen, drawn without a GPU. `SHOW=1` uses the real one. For physical
+skips `native-test` (needs `eval`). Tests don't require a screen or a sound card: `ui-test` and
+`clap-test` get a virtual screen, drawn without a GPU. `SHOW=1` uses the real one. For physical
 playback see `cljn-faust.listen`.
 
 ## Threads

@@ -16,24 +16,32 @@ a plugin window made with Dear ImGui and Pugl.
   `gui/live.hpp`, without ImGui, Pugl or X11 names.
 - The REPL window has a thread that runs no Clojure code. It reads the engine for each frame. Watches
   on `synth/playing` and `synth/last-error` tell it what plays and what failed.
+- `write-plugin!` takes `:gui? true`. The default stays a plugin that needs only the CLAP headers.
+- A plugin's window runs on the host's main thread, from the host's timer. Changes go to the host
+  through a queue as gestures and values, in `process` or `flush`.
 - X11 only, embedded windows only. On Wayland it needs XWayland.
 
 ## Evidence
 
 `ui-test` sends mouse and key events to the real window on a virtual screen, in the JIT and both AOT
-modes.
+modes. `clap-test` embeds two instances in `clap_gui_host.cpp`: dragging, gestures, a host that
+refuses events, automation, resizing, hiding, closing during a drag and reopening.
 
-| | Time |
+clap-validator reports no failures for the two plugins with windows that it was given.
+
+| | Time or size |
 |---|---|
 | Opening the first window, JIT | 0.5 s (Qt: 5.5 to 5.8 s) |
 | The same, AOT dynamic and static | 0.23 s, 0.09 s |
+| `bass.clap` without and with a window | 72 KB, 1.3 MB |
 
 These are single runs, with software drawing.
 
 ## Consequences
 
 - No Qt and no `ui` shell. `close!` is no longer final.
-- Pugl and ImGui are linked statically with hidden symbols.
+- Pugl and ImGui are linked statically with hidden symbols. A plugin with a window also needs the
+  system's libGL and libX11; one built in the dev shell refers to those in the Nix store.
 - No keyboard for notes, no display scaling, no custom layouts.
 
 Not tested: a real desktop, a GPU driver, a person using the mouse, XWayland.

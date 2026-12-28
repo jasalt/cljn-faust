@@ -104,6 +104,11 @@ ended with the window open, that thread crashed in freed code: 5 of 5 times. An 
 the window's library ran too late. A static object in a JIT-compiled header, whose destructor joins
 the thread, runs early enough: 0 of 5 (`gui_closer` in `gui/engine_link.hpp`).
 
+## Qtractor asks for a plugin's window through a host without extensions
+
+Qtractor 1.6.4 calls `is_api_supported` on a temporary instance whose host has no timers. A plugin
+that answers no there never gets an Edit button. **Do:** check for timers in `create` instead.
+
 ## No sound, and ALSA can't open `libasound_module_pcm_pipewire.so`
 
 Nix's ALSA looks for plugins only in its own package, but the default device on Fedora and most

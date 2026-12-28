@@ -1,5 +1,6 @@
 // The CLAP side of an exported plugin. The exporter defines plugin_name,
-// plugin_id and note_count (0: no notes) before it. Adapted from ../jank-synth.
+// plugin_id and note_count (0: no notes) before it, and CLJN_FAUST_GUI and
+// clap_gui.hpp for a plugin with a window. Adapted from ../jank-synth.
 #include <clap/clap.h>
 
 #include <cstdio>
@@ -16,7 +17,7 @@ namespace
     {
       clap_id id;
       std::string path;
-      float init, lo, hi;
+      float init, lo, hi, step;
       std::atomic<float> value;
     };
 
@@ -26,6 +27,17 @@ namespace
     std::vector<std::pair<cfaust::param *, knob *>> links;
     std::unique_ptr<cfaust::instrument> sound;
     int inputs{ 0 };
+#ifdef CLJN_FAUST_GUI
+    cfaust_gui::plugin_window gui; // main thread, except gui.edits
+#endif
+
+    // Tells the host about changes made in the window.
+    void send_edits([[maybe_unused]] clap_output_events_t const *out)
+    {
+#ifdef CLJN_FAUST_GUI
+      gui.edits.send(out);
+#endif
+    }
 
     static std::unique_ptr<cfaust::instrument> make(int rate)
     {
@@ -46,8 +58,22 @@ namespace
         clap_id id = 2166136261u;
         for(unsigned char const c : p->path) id = (id ^ c) * 16777619u;
         while(id == CLAP_INVALID_ID || find(id)) ++id;
-        knobs.emplace_back(new knob{ id, p->path, p->init, p->lo, p->hi, { p->init } });
+        knobs.emplace_back(new knob{ id, p->path, p->init, p->lo, p->hi, p->step, { p->init } });
       }
+#ifdef CLJN_FAUST_GUI
+      for(auto const &k : knobs) gui.ids.push_back(k->id);
+      gui.controls = [this] {
+        std::vector<cfaust_gui::control> r;
+        for(auto const &k : knobs) r.push_back({ k->path, k->value.load(std::memory_order_relaxed), k->init, k->lo, k->hi, k->step });
+        return r;
+      };
+      gui.set = [this](clap_id id, double v) {
+        knob *const k = find(id);
+        if(!k) return v;
+        set(*k, v);
+        return double(k->value.load(std::memory_order_relaxed));
+      };
+#endif
     }
 
     knob *find(clap_id id) const
@@ -146,6 +172,7 @@ namespace
     {
       if(!sound || pr->audio_outputs_count < 1 || !pr->audio_outputs[0].data32) return CLAP_PROCESS_ERROR;
       cfaust::flush_denormals const ftz;
+      send_edits(pr->out_events);
       uint32_t const events = pr->in_events ? pr->in_events->size(pr->in_events) : 0;
       uint32_t at = 0;
       for(uint32_t k = 0; k < events; ++k)
@@ -245,8 +272,9 @@ namespace
     *v = std::strtod(text, &end);
     return end != text;
   }
-  void params_flush(clap_plugin_t const *c, clap_input_events_t const *in, clap_output_events_t const *)
+  void params_flush(clap_plugin_t const *c, clap_input_events_t const *in, clap_output_events_t const *out)
   {
+    self(c)->send_edits(out);
     for(uint32_t k = 0, n = in ? in->size(in) : 0; k < n; ++k)
       if(in->get(in, k)->type == CLAP_EVENT_PARAM_VALUE) self(c)->event(in->get(in, k));
   }
@@ -315,6 +343,10 @@ namespace
     if(!std::strcmp(id, CLAP_EXT_NOTE_PORTS) && note_count > 0) return &note_ports;
     if(!std::strcmp(id, CLAP_EXT_PARAMS)) return &params_ext;
     if(!std::strcmp(id, CLAP_EXT_STATE)) return &state_ext;
+#ifdef CLJN_FAUST_GUI
+    if(!std::strcmp(id, CLAP_EXT_GUI)) return &cfaust_gui::gui_ext;
+    if(!std::strcmp(id, CLAP_EXT_TIMER_SUPPORT)) return &cfaust_gui::timer_ext;
+#endif
     return nullptr;
   }
 
@@ -338,8 +370,18 @@ namespace
       auto *p = new plugin;
       p->host = host;
       p->clap = { &descriptor, p,
-                  [](clap_plugin_t const *) { return true; },
-                  [](clap_plugin_t const *c) { delete self(c); },
+                  [](clap_plugin_t const *c) {
+#ifdef CLJN_FAUST_GUI
+                    self(c)->gui.init(self(c)->host);
+#endif
+                    return c != nullptr;
+                  },
+                  [](clap_plugin_t const *c) {
+#ifdef CLJN_FAUST_GUI
+                    self(c)->gui.close();
+#endif
+                    delete self(c);
+                  },
                   [](clap_plugin_t const *c, double rate, uint32_t, uint32_t) { return self(c)->activate(rate); },
                   [](clap_plugin_t const *c) { self(c)->links.clear(); self(c)->sound.reset(); },
                   [](clap_plugin_t const *) { return true; },
@@ -357,6 +399,10 @@ namespace
   }
   clap_plugin_factory_t const factory = { factory_count, factory_descriptor, factory_create };
 }
+
+#ifdef CLJN_FAUST_GUI
+cfaust_gui::plugin_window &cfaust_gui::window_of(clap_plugin_t const *c) { return self(c)->gui; }
+#endif
 
 extern "C" CLAP_EXPORT clap_plugin_entry_t const clap_entry
   = { CLAP_VERSION_INIT, [](char const *) { return true; }, [] {},

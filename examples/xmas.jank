@@ -1,0 +1,347 @@
+(ns xmas
+  "Christmas music to play from the REPL. Loading this file makes no sound.
+
+  Start `nix develop -c ./dev`, connect an editor to the port in .nrepl-port,
+  load this file, then evaluate the forms in the (comment ...) blocks from top to
+  bottom. Or type in the terminal: (require 'xmas) (in-ns 'xmas).
+
+  To just listen, about 1 min: nix develop -c ./dev xmas
+  or without a sound card:     nix develop -c ./dev xmas null
+
+  Tunes: Silent Night (Gruber, 1818), Carol of the Bells (Leontovych, 1916) and
+  Jingle Bells (Pierpont, 1857), all in simple arrangements made for this file."
+  (:require [cljn-faust.engine :as e]
+            [cljn-faust.sounds :as x]
+            [cljn-faust.synth :refer [defsynth play! play-poly! ctl! params stop! route!
+                                      note-on! note-off! notes-off! loop! steps set-tempo!
+                                      start-audio! stop-audio! record! stop-recording!]]))
+
+(defn wait [seconds] (cpp/jank.runtime.sleep (int (* 1000 seconds))))
+
+;; ---- 1. Building blocks -------------------------------------------------------
+;; Sounds are data, so new building blocks are ordinary functions.
+
+(defn ring
+  "Jumps to 1 when the gate turns on, then dies away by 60 dB in t60 seconds, as
+  struck metal does."
+  [t60 gate]
+  (let [strike [:> gate [:delay gate 1]]]
+    [:feedback :y [:max strike [:* :y [:faust "ba.tau2pole" [:/ t60 6.91]]]]]))
+
+(defn struck
+  "Sine partials that ring after a strike. Each mode is [ratio level t60]. Softer
+  strikes have weaker high partials."
+  [freq gate hardness decay modes]
+  (reduce (fn [a b] [:+ a b])
+          (map-indexed (fn [i [ratio level t60]]
+                         [:* level [:pow hardness [:* 0.35 i]]
+                          (ring [:* decay t60] gate)
+                          (x/sine [:min 18000 [:* ratio freq]])])
+                       modes)))
+
+(defn band
+  "Resonant band-pass that is as loud at freq for any q."
+  [freq q x]
+  [:/ (x/resonant-bandpass freq q x) q])
+
+(defn between "From a to b as t goes from 0 to 1." [t a b] [:+ a [:* t [:- b a]]])
+
+;; ---- 2. Instruments -----------------------------------------------------------
+
+;; A church bell. The partial at 1.2, a minor third, makes it sound like one.
+(def church-bell
+  [[0.5 0.5 1.0] [1 0.8 0.7] [1.2 0.5 0.5] [1.5 0.25 0.35] [2 0.7 0.3]
+   [2.67 0.25 0.2] [3.01 0.2 0.15] [4.17 0.15 0.1]])
+
+(defsynth bells [note [60 0 127] gate [0 0 1] gain [0 0 1]
+                 decay [5 0.2 12] warble [1.0015 1 1.01] amp [0.22 0 1]]
+  (let [freq (x/midi->hz note)
+        clank [:* 0.3 gain (ring 0.03 gate) (x/highpass 2500 (x/noise))]
+        side (fn [f] [:* amp gain [:+ clank (struck f gate gain decay church-bell)]])]
+    ;; Two sides slightly out of tune beat slowly, as real bells do
+    [(side freq) (side [:* warble freq])]))
+
+;; A music box: the partials of a metal tine, and the click of the pin
+(defsynth box [note [84 0 127] gate [0 0 1] gain [0 0 1]
+               decay [1.6 0.1 6] amp [0.45 0 1]]
+  (let [freq (x/midi->hz note)
+        tine (struck freq gate gain decay [[1 1 1] [2.76 0.3 0.35] [5.4 0.15 0.12] [8.93 0.06 0.05]])
+        pin [:* 0.12 (ring 0.012 gate) (x/highpass 5000 (x/noise))]]
+    ;; Low notes to the left, high ones to the right
+    (x/pan [:min 0.8 [:max 0.2 [:/ [:- note 60] 48]]]
+           [:* 2 amp gain [:+ tine pin]])))
+
+;; Sleigh bells: noise shaken through many narrow bands. One note is one shake;
+;; its pitch sets the size of the bells, 60 being normal.
+(defsynth sleigh [note [60 0 127] gate [0 0 1] gain [0 0 1] tight [220 30 600] amp [0.2 0 1]]
+  (let [size [:pow 2 [:/ [:- note 60] 12]]
+        hit (ring 0.05 gate)
+        shake [:* gain (x/noise) [:+ hit [:* 0.5 [:delay hit 1300]] [:* 0.3 [:delay hit 3100]]]]
+        jingle (fn [freqs] (reduce (fn [a b] [:+ a b]) (map #(band [:* size %] tight shake) freqs)))]
+    [[:* 40 amp (jingle [3170 4230 5480 6890 8310])]
+     [:* 40 amp (jingle [3310 4070 5710 7230 9040])]]))
+
+;; A choir: detuned saws through the resonances of a mouth. vowel goes from
+;; 0, "oo", to 1, "ah".
+(defsynth choir [note [60 0 127] gate [0 0 1] gain [0 0 1]
+                 vowel [0.3 0 1] breath [0.06 0 0.5] amp [0.14 0 1]]
+  (let [v (x/smooth vowel)
+        vibrato [:* 0.12 (x/sine [:+ 4.6 [:* 0.09 [:mod note 7]]])]
+        singer (fn [cents] (x/saw (x/midi->hz [:+ note vibrato [:/ cents 100.0]])))
+        mouth (fn [x] [:+ (band (between v 330 700) 5 x)
+                       [:* 0.6 (band (between v 700 1150) 7 x)]
+                       [:* 0.25 (band 2650 9 x)]
+                       [:* 0.1 (x/lowpass 400 x)]])
+        env (x/adsr 0.35 0.3 0.8 0.9 gate)
+        side (fn [a b] [:* 2 amp gain env (mouth [:+ (singer a) (singer b) [:* breath (x/noise)]])])]
+    [(side -9 4) (side 8 -3)]))
+
+(defsynth bass [note [36 0 127] gate [0 0 1] gain [0 0 1] cutoff [700 80 4000] amp [0.5 0 1]]
+  (let [freq (x/midi->hz note)
+        pluck (ring 4 gate)]
+    [:* amp gain (x/adsr 0.004 0.1 1 0.15 gate) pluck
+     (x/lowpass [:+ 80 [:* cutoff pluck]] [:+ (x/sine freq) [:* 0.5 (x/saw freq)]])]))
+
+;; ---- 3. Scenery: plays by itself, without notes ---------------------------------
+
+;; Wind that whistles as it rises
+(defsynth wind [strength [0.5 0 1] howl [12 1 40] amp [0.7 0 1]]
+  (let [gust [:+ 0.5 [:* 0.5 (x/sine 0.07) (x/sine 0.19)]]
+        side (fn [k centre]
+               (let [air [:faust (str "no.noises(2," k ")")]]
+                 [:* 4 amp gust (x/smooth strength)
+                  [:+ (band [:+ centre [:* 500 gust]] howl air) [:* 0.15 (x/lowpass 350 air)]]]))]
+    [(side 0 420) (side 1 480)]))
+
+;; A fireplace: random crackles over a low rumble
+(defsynth hearth [crackle [9 0.5 60] amp [0.6 0 1]]
+  (let [pops (fn [rate freq] (band freq 3 [:faust "no.sparse_noise" rate]))
+        rumble [:* 0.6 (x/lowpass 120 (x/noise))]]
+    [[:* amp [:+ rumble [:* 6 (pops crackle 1900)] [:* 4 (pops [:* 0.31 crackle] 700)]]]
+     [:* amp [:+ rumble [:* 6 (pops [:* 0.83 crackle] 2600)] [:* 4 (pops [:* 0.31 crackle] 700)]]]]))
+
+;; The church that all of it is played in, with a limiter against clipping
+(defsynth hall [size [3.5 0.5 10] mix [0.3 0 1]]
+  (let [[l r] (x/reverb size mix [(x/highpass 30 :left) (x/highpass 30 :right)])
+        limited [:faust "co.limiter_1176_R4_stereo" l r]]
+    [[:out 0 limited] [:out 1 limited]]))
+
+;; ---- 4. Music is data too -------------------------------------------------------
+;; A part is [beats notes], the arguments of loop!.
+
+(def chords
+  {:C #{48 55 64} :F #{53 57 60} :G #{50 55 59} :D7 #{50 54 60} :G7 #{53 55 59}
+   :Gm #{55 58 62} :Gm-F #{53 58 62} :Eb #{51 55 58} :Gm-D #{50 55 58}})
+
+(defn part
+  "Bars of `beats` beats as a part. See `steps` for how a bar is written."
+  [beats bars]
+  (let [total (* beats (count bars))]
+    [total (steps total bars)]))
+
+(defn change-notes "Applies f to each [start pitch length gain] of a part." [f [beats notes]]
+  [beats (mapv (fn [[at pitch length gain]] (f [at pitch length (or gain 0.8)])) notes)])
+(defn transpose [semitones p]
+  (change-notes (fn [[at pitch length gain]] [at (+ pitch semitones) length gain]) p))
+(defn quieter [amount p]
+  (change-notes (fn [[at pitch length gain]] [at pitch length (* amount gain)]) p))
+(defn human
+  "Varies how hard each note is played. Different each time."
+  [p]
+  (change-notes (fn [[at pitch length gain]] [at pitch length (* gain (+ 0.7 (rand 0.3)))]) p))
+
+(defn snow
+  "A part of random notes from a scale, about `density` (0 to 1) of all eighths."
+  [beats density scale]
+  [beats (vec (mapcat (fn [i] (when (< (rand) density)
+                                [[(* 0.5 i) (rand-nth scale) 0.5 (+ 0.15 (rand 0.35))]]))
+                      (range (* 2 beats))))])
+
+(def silent-night
+  (let [silent [[67 nil nil 69 67 nil] [64]]
+        holy [[69 nil nil nil 69 nil] [72 nil nil 71 69 nil] [67 nil nil 69 67 nil] [64]]]
+    (part 3 (vec (concat silent silent
+                         [[74 nil nil nil 74 nil] [71] [72 nil nil nil 72 nil] [67]]
+                         holy holy
+                         [[74 nil nil nil 74 nil] [77 nil nil 74 71 nil] [72] [76]
+                          [72 nil 67 nil 64 nil] [67 nil nil 65 62 nil] [60] [nil]])))))
+
+(def carol-of-the-bells (part 3 [[70 [69 70] 67]]))
+
+(def jingle-bells
+  (let [jingle [[64 64 64 nil] [64 64 64 nil] [[64 67] [60 nil nil 62]] [64 nil]]
+        fun [[[65 65] [65 nil nil 65]] [65 64 64 [64 64]]]]
+    (part 4 (vec (concat jingle fun [[64 62 62 64] [62 67]]
+                         jingle fun [[67 67 65 62] [60 nil]])))))
+
+(def scenes
+  "Scene -> tempo, parts by instrument, and parameters. Instruments left out are silent."
+  {:silent-night
+   {:bpm 84
+    :parts {:box (transpose 12 silent-night)
+            :choir (quieter 0.6 (part 6 (mapv #(if (vector? %) (mapv chords %) [(chords %)])
+                                              [:C :C :G :C :F :C :F :C :G :C [:C :G] :C])))
+            :bass (quieter 0.6 (part 6 [[36] [36] [31] [36] [41] [36] [41] [36] [31] [36] [36 31] [36]]))}
+    :controls {:choir [:vowel 0.15] :box [:decay 2.5]}}
+
+   :carol-of-the-bells
+   {:bpm 168
+    :parts {:box (transpose 12 carol-of-the-bells)
+            :bells (quieter 0.9 (part 3 [[67] [65] [63] [62]]))
+            :choir (quieter 0.8 (part 3 (mapv (fn [c] [(chords c)]) [:Gm :Gm-F :Eb :Gm-D])))
+            :bass (part 3 [[43 nil 43] [41 nil 41] [39 nil 39] [38 nil 38]])
+            :sleigh [3 [[0 60 0.5 0.8] [1 62 0.5 0.3] [2 62 0.5 0.4]]]}
+    :controls {:choir [:vowel 0.6] :box [:decay 1.2]}}
+
+   :jingle-bells
+   {:bpm 200
+    :parts {:box (transpose 12 jingle-bells)
+            :choir (quieter 0.5 (part 4 (mapv (fn [c] [(chords c)])
+                                              [:C :C :C :C :F :C :D7 :G7 :C :C :C :C :F :C :G7 :C])))
+            :bass (part 4 (mapv (fn [[low high]] [low nil high nil])
+                                [[36 43] [36 43] [36 43] [36 43] [41 36] [36 43] [38 45] [43 38]
+                                 [36 43] [36 43] [36 43] [36 43] [41 36] [36 43] [43 38] [36 43]]))
+            :sleigh [2 [[0 60 0.5 0.8] [0.5 63 0.5 0.25] [1 60 0.5 0.6] [1.5 63 0.5 0.35]]]}
+    :controls {:choir [:vowel 0.9] :box [:decay 1]}}})
+
+;; ---- 5. Conducting --------------------------------------------------------------
+
+(defn band-members "Name -> [synth voices]." []
+  {:box [box 12] :bells [bells 8] :choir [choir 10] :bass [bass 3] :sleigh [sleigh 4]})
+
+(defn band!
+  "Starts the hall and all instruments, silent until they get notes."
+  []
+  (play! hall)
+  (doseq [[synth voices] (vals (band-members))]
+    (play-poly! synth voices)
+    (route! synth hall))
+  :ready)
+
+(def started "The latest scene and the beat it began on." (atom nil))
+
+(defn from-beat
+  "Turns a part around so that it begins on this beat of the clock. All loops
+  follow one clock, so without this a tune would join in somewhere in the middle."
+  [start [beats notes]]
+  [beats (mapv (fn [[at pitch length gain]] [(mod (+ at start) beats) pitch length gain]) notes)])
+
+(defn scene!
+  "Changes to a scene while the band plays, from its first bar. Notes that sound
+  ring on. The same scene again, perhaps edited, goes on where it was."
+  [k]
+  (let [{:keys [bpm parts controls]} (or (get scenes k)
+                                         (throw (ex-info (str "no scene " k) {:scenes (keys scenes)})))]
+    (when (not= k (:scene @started))
+      (reset! started {:scene k :beat (+ 2 (int (e/beat)))}))
+    (set-tempo! bpm)
+    (doseq [[member [synth _]] (band-members)]
+      (if-let [p (get parts member)]
+        (apply loop! synth (from-beat (:beat @started) p))
+        (loop! synth))
+      (when-let [kvs (get controls member)] (apply ctl! synth kvs)))
+    k))
+
+(defn rest! "Ends all loops. Notes ring on." []
+  (reset! started nil)
+  (doseq [[synth _] (vals (band-members))] (loop! synth)))
+
+(defn sweep!
+  "Moves a parameter from a to b. Returns when it is there."
+  [synth k a b seconds]
+  (let [n (max 1 (int (* 40 seconds)))]
+    (dotimes [i n]
+      (ctl! synth k (+ a (* (- b a) (/ (inc i) (double n)))))
+      (wait 0.025))
+    b))
+
+;; ---- 6. The session: evaluate one form at a time ---------------------------------
+
+(comment ; Set the scene
+  (start-audio!)          ; or (start-audio! :null) without a sound card
+  (play! hall)
+  (play! wind)
+  (route! wind hall)
+  (sweep! wind :strength 0.2 1 3)
+  (ctl! wind :howl 30 :strength 0.3)
+  (play! hearth)          ; come inside
+  (ctl! hearth :crackle 25)
+  (stop! wind))
+
+(comment ; Shape a bell while it rings
+  (band!)
+  (note-on! bells 55)
+  (params bells)
+  (ctl! bells :decay 10 :warble 1.004)
+  (note-on! bells 48 1.0)
+  (note-on! bells 48 0.2)  ; softer is also darker
+
+  ;; Ring it over and over, then change it. Or edit church-bell above, evaluate
+  ;; it and then `defsynth bells`.
+  (set-tempo! 100)
+  (loop! bells 4 [[0 55] [1.5 62 1 0.5] [3 58 1 0.6]])
+  (defsynth bells [note [60 0 127] gate [0 0 1] gain [0 0 1] decay [4 0.2 12] amp [0.2 0 1]]
+    ;; Frozen glass: FM, with a modulator that dies away faster
+    (let [freq (x/midi->hz [:+ 12 note])
+          shine [:* 3 gain freq (ring [:* 0.3 decay] gate) (x/sine [:* 3.53 freq])]]
+      [:* amp gain (ring decay gate) (x/sine [:+ freq shine])]))
+
+  ;; A mistake throws, and the old sound goes on
+  (defsynth bells [note 60 gate [0 0 1] gain [0 0 1]] [:* gain gate (x/sine :snowman)])
+
+  ;; Evaluate the first `defsynth bells` again to get the church bell back
+  (loop! bells))
+
+(comment ; Build up a carol, layer by layer
+  (set-tempo! 168)
+  (apply loop! box (transpose 12 carol-of-the-bells))
+  (apply loop! sleigh (get-in scenes [:carol-of-the-bells :parts :sleigh]))
+  (apply loop! bells (part 3 [[67] [65] [63] [62]]))
+  (apply loop! choir (get-in scenes [:carol-of-the-bells :parts :choir]))
+  (sweep! choir :vowel 0 1 4)      ; oo -> ah
+  (apply loop! bass (get-in scenes [:carol-of-the-bells :parts :bass]))
+
+  ;; Loops are data: change them with functions
+  (apply loop! box (human (transpose 24 carol-of-the-bells)))
+  (let [[beats notes] (transpose 12 carol-of-the-bells)]   ; with an octave above
+    (loop! box beats (into notes (second (quieter 0.4 (transpose 24 [beats notes]))))))
+
+  ;; Falling snow in G minor. Evaluate again for other flakes
+  (apply loop! box (snow 12 0.5 [79 82 84 86 89 91 94]))
+
+  (ctl! hall :size 8 :mix 0.6)     ; a cathedral
+  (ctl! hall :size 3.5 :mix 0.3))
+
+(comment ; Whole scenes. Edit `scenes`, evaluate it, then call scene! again
+  (scene! :silent-night)
+  (scene! :carol-of-the-bells)
+  (scene! :jingle-bells)
+  (set-tempo! 260)                 ; too much coffee
+  (set-tempo! 200)
+
+  ;; Keep a take
+  (record! "xmas.wav")
+  (scene! :silent-night)
+  (stop-recording!))
+
+(comment ; Good night
+  (rest!)
+  (stop! hearth)
+  (stop!)
+  (stop-audio!))
+
+(defn -main [& args]
+  (start-audio! (if (= "null" (first args)) :null :portaudio))
+  (band!)
+  (play! hearth)
+  (doseq [[k seconds] [[:silent-night 26] [:carol-of-the-bells 13] [:jingle-bells 19.2]]]
+    (println (name k))
+    (scene! k)
+    (wait seconds))
+  (rest!)
+  (note-on! bells 48)
+  (wait 5)
+  (stop!)
+  (wait 0.5)
+  (stop-audio!)
+  (println "merry christmas"))

@@ -68,6 +68,8 @@ An effect can be a synth of its own, shared by others. Its echoes go on while yo
 
 `src/cljn_faust/sounds.jank` has ready-made oscillators, filters, envelopes and effects, and
 `examples/example_synths.jank` three synths built from them (`./dev example-synths` plays them).
+`examples/xmas.jank` is a longer session to evaluate form by form: bells, a choir and carols, changed
+while they play (`./dev xmas` just plays it).
 `src/cljn_faust/graph.jank` lists the expressions underneath. `[:faust "..." args]` reaches the
 whole [Faust standard library](https://faustlibraries.grame.fr).
 

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The native code under AddressSanitizer, with leak detection, and
+# UndefinedBehaviorSanitizer, outside the JIT and without libfaust.
+# In the dev shell, after clap-test has written the plugins: test/asan/run
+# ENGINE: include directory with other versions of the headers, tried first.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+: "${FAUST_PREFIX:?run inside the dev shell: nix develop}"
+# Nix adds -fno-strict-overflow, which hides overflows from the sanitizer.
+export NIX_HARDENING_ENABLE=${NIX_HARDENING_ENABLE//strictoverflow/}
+dir=target/asan plugins=target/clap-test
+for n in bass room organ probe organ-gui bass-gui; do
+  [[ -f $plugins/$n.cpp ]] || { echo "asan: no $plugins/$n.cpp; run ./verify quick clap-test first" >&2; exit 2; }
+done
+mkdir -p "$dir"
+scripts/build-gui
+read -ra gui <<<"$(scripts/build-gui --flags)"
+flags=(-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wno-psabi -Wno-attributes)
+# test/tsan comes first: its compiler.hpp replaces the real one.
+engine=(-std=c++20 -I test/tsan ${ENGINE:+-I "$ENGINE"} -I native -I "$FAUST_PREFIX/include" -I "$PORTAUDIO_PREFIX/include")
+portaudio=(-L "$PORTAUDIO_PREFIX/lib" -Wl,-rpath,"$PORTAUDIO_PREFIX/lib" -lportaudio -pthread)
+clap=(-std=c++17 -I "$CLAP_PREFIX/include")
+
+# Mesa and the libraries it loads keep memory until exit.
+printf 'leak:%s\n' libgallium libGLX libGLdispatch libLLVM libX11 >"$dir/leaks"
+export ASAN_OPTIONS=detect_leaks=1 LSAN_OPTIONS="suppressions=$dir/leaks:print_suppressions=0" UBSAN_OPTIONS=print_stacktrace=1
+export LD_LIBRARY_PATH=$MESA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} LIBGL_DRIVERS_PATH=$MESA_PREFIX/lib/dri
+screen=(env -u WAYLAND_DISPLAY GALLIUM_DRIVER=softpipe LIBGL_ALWAYS_SOFTWARE=1 "$XVFB_RUN" -a -s '-screen 0 1280x900x24')
+
+failed=0
+check() { # name command...
+  local name=$1; shift
+  if "$@" >"$dir/$name.log" 2>&1; then echo "ok   $name"
+  else echo "FAIL $name (exit $?), see $dir/$name.log"; grep -m8 -E 'ERROR|SUMMARY|runtime error|FAIL|FAILED|^ +#[0-3]' "$dir/$name.log" || true; failed=1; fi
+}
+finds() { ! "$dir/broken" "$1" >"$dir/broken.log" 2>&1 && grep -q "$2" "$dir/broken.log"; }
+
+# The sanitizers must be at work.
+c++ "${flags[@]}" -x c++ - -o "$dir/broken" <<'C'
+#include <climits>
+int main(int, char **v)
+{
+  if(v[1][0] == 'l') { int *volatile p = new int[4]{}; p = nullptr; return p != nullptr; }
+  int volatile n = INT_MAX;
+  n = n + 1;
+}
+C
+check finds-leaks finds leak LeakSanitizer
+check finds-overflow finds overflow 'signed integer overflow'
+
+c++ "${flags[@]}" "${engine[@]}" test/tsan/engine_race.cpp "${portaudio[@]}" -o "$dir/engine"
+check engine "$dir/engine" "$dir/engine.wav" 6
+c++ "${flags[@]}" "${engine[@]}" -I "$IMGUI_SRC" -I "$PUGL_SRC/include" $X11_DEV -I "$GL_DEV/include" \
+  test/asan/faults.cpp native/cljn_faust/gui/live.cpp "${gui[@]}" "${portaudio[@]}" -o "$dir/faults"
+check faults "${screen[@]}" "$dir/faults"
+
+c++ "${flags[@]}" "${clap[@]}" test/cljn_faust/clap_host.cpp -o "$dir/host" -ldl
+c++ "${flags[@]}" "${clap[@]}" test/cljn_faust/clap_gui_host.cpp "${gui[@]}" -o "$dir/gui-host" -ldl
+for n in bass room organ probe; do
+  c++ "${flags[@]}" "${clap[@]}" -shared -fPIC -fvisibility=hidden "$plugins/$n.cpp" -o "$dir/$n.clap"
+done
+c++ "${flags[@]}" "${clap[@]}" -shared -fPIC -fvisibility=hidden "$plugins/bass-gui.cpp" "${gui[@]}" -o "$dir/bass-gui.clap"
+check plugin-bass "$dir/host" "$dir/bass.clap" "$dir/out.wav" 48000 512
+check plugin-room "$dir/host" "$dir/room.clap" "$dir/out.wav" 48000 300 in:0.5
+check plugin-organ "$dir/host" "$dir/organ.clap" "$dir/out.wav" 48000 256 on:0:60:0.8 on:0:67:0.5 off:12800:60
+check plugin-probe "$dir/host" "$dir/probe.clap" "$dir/out.wav" 2000 400 on:0:10:1 on:100:20:1 on:200:40:1 \
+  param:300:level:0.5 state:500 midi:600:144:40:127 midi:900:176:123:0
+check plugin-window "${screen[@]}" "$dir/gui-host" "$dir/bass-gui.clap"
+c++ "${flags[@]}" "${clap[@]}" -DPLUGIN='"organ-gui.cpp"' -I "$plugins" test/cljn_faust/clap_faults.cpp "${gui[@]}" -o "$dir/plugin-faults"
+check plugin-faults "${screen[@]}" "$dir/plugin-faults"
+if (( failed )); then echo 'asan: failures above' >&2; exit 1; fi
+echo 'asan passed'

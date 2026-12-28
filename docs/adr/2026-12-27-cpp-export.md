@@ -54,6 +54,16 @@ would then leave one out without an error, so we add the namespace to the guard.
 `export-test` builds three such headers into one program from two source files, with GCC. Two are
 compared with the LLVM backend; the third calls a member function of its base class.
 
+## Language level (cljn-faust-7xr, 2026-12-28)
+
+Our C++ is C++20, with two exceptions:
+
+- **Exported code is C++17.** Others build it, with their own compiler and settings, and it needs
+  nothing newer. The tests build it with `-std=c++17`.
+- **`export.hpp` uses `#embed`**, which Clang offers as an extension before C++26. It puts the
+  templates into the program, so that exports from an AOT build don't need the source tree. The JIT
+  and both AOT modes compile this header with ClojureNative's own Clang; no exported file contains it.
+
 ## Consequences
 
 - Exports don't play notes or live audio. The CLAP plugin (cljn-faust-292.2) needs its own shell

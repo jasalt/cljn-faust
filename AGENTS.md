@@ -31,6 +31,24 @@ Run `./verify full` at milestones; check dynamic and static AOT for interop chan
 verification with `systemd-run --user --scope -q -p MemoryMax=5G -p MemorySwapMax=0`.
 Use `./verify repl` for interactive tests, not the live audio REPL.
 
+## Native C++
+
+The rules are in `../AGENTS.md`. Here:
+
+- Check integers from ClojureNative with `to_int`, and text for C APIs with `refuse_nul`
+  (`native/cljn_faust/checks.hpp`).
+- CLAP callbacks that can throw go through `guarded` (`export/guarded.hpp`).
+- After changing native code, run `nix develop -c test/asan/run`; after changing how threads share
+  data, also `test/tsan/run`.
+
+Two exceptions to "C++20 only":
+
+- What exports contain is C++17: `params.hpp`, `instrument.hpp`, `gui/window.hpp`, `gui/panel.hpp`
+  and `export/`. `clap-test` and `export-test` build it as C++17.
+- `export.hpp` uses `#embed`, a Clang extension before C++26. Only ClojureNative's Clang compiles it.
+
+See [docs/adr/2026-12-27-cpp-export.md](docs/adr/2026-12-27-cpp-export.md) for the reasons.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.

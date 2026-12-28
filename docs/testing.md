@@ -34,6 +34,20 @@ queue, the handover or the recorder ring made it fail each time. Not covered: li
 compiled code (plain C++ sounds stand in), ClojureNative and its garbage collector, PortAudio, and
 changes of sample rate. Only what happens in a run is checked.
 
+## Memory and failures
+
+`nix develop -c test/asan/run`, after `clap-test` has written the plugins, runs native code under
+AddressSanitizer, with leak detection, and UndefinedBehaviorSanitizer, outside the JIT. Use it after
+changing anything in `native/`. It covers the engine (the thread test's program), exported plugins in
+the test hosts, and the REPL's window. It first checks that a deliberate leak and overflow are found.
+
+`test/asan/faults.cpp` and `test/cljn_faust/clap_faults.cpp` make each allocation fail in turn, while
+sounds are handed over and in a plugin's callbacks, and let the window's engine throw. The second
+also runs in `clap-test`, without sanitizers.
+
+Not covered: libfaust and its compiled code, ClojureNative and its garbage collector, sound cards,
+and leaks inside Mesa and libX11, which are ignored.
+
 ## Windows in Qtractor
 
 `nix develop -c spikes/qtractor-gui`, about 40 s, after `clap-test` has built the plugins. It opens

@@ -273,6 +273,7 @@ namespace cfaust_gui
 
   bool screenshot(std::string const &path)
   {
+    if(path.find('\0') != std::string::npos) return false; // fopen would stop there
     std::lock_guard const l(one);
     std::unique_lock lock(gate);
     if(!opened) return false;

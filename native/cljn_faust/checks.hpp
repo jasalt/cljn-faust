@@ -13,4 +13,10 @@ namespace cfaust
     if(!std::in_range<int>(v)) throw std::runtime_error(std::string(what) + " is out of range");
     return static_cast<int>(v);
   }
+
+  // For text that goes to an API that stops at the first NUL, such as a path.
+  inline void refuse_nul(std::string const &s, char const *what)
+  {
+    if(s.find('\0') != std::string::npos) throw std::runtime_error(std::string(what) + " contains a NUL character");
+  }
 }

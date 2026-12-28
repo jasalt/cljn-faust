@@ -53,6 +53,8 @@
       (check "failed factory calls count as attempts and retain no code"
              (and (= (+ before 2) (s/compiles)) (zero? (s/live-code))))))
   (check "unknown library function is an error" (some? (error-of #(s/with-session (s/faust "os.nope(1)")))))
+  (check "Faust code with a NUL is an error, not cut short"
+         (re-find #"NUL" (or (error-of #(s/with-session (s/faust (str "1;" (char 0) "nonsense((")))) "")))
   (check "exception thrown by user code gets out"
          (= "mine" (error-of #(s/with-session (throw (ex-info "mine" {}))))))
   (check "leaf constructors require a session"

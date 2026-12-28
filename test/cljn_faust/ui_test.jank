@@ -25,6 +25,7 @@
 (defn value [synth path] (:value (first (filter (fn [p] (= path (:path p))) (params synth)))))
 (defn shown? [synth path] (cpp/cfaust.gui_has (str (:name synth) " " path)))
 (defn drag! [synth path up] (cpp/cfaust.gui_drag (str (:name synth) " " path) up))
+(def cut "target/ui-test/cut.bmp")
 (defn picture! [n] (frames! 3) (ui/screenshot! (str "target/ui-test/" n ".bmp")))
 
 (defsynth tone [freq [220 50 5000] amp [0.3 0 1]] [:* amp (x/sine freq)])
@@ -41,6 +42,9 @@
   (check "the window opens with synths already playing"
          (and (ui/open?) (eventually #(and (shown? ex/bass "cutoff") (shown? ex/pad "room")))))
   (picture! "examples")
+  (io/remove! cut)
+  (check "a picture's path can't have a NUL"
+         (and (error-of #(ui/screenshot! (str cut (char 0) "tail"))) (not (io/exists? cut))))
   (stop!)
   (check "controls go when all synths stop" (eventually #(not (shown? ex/bass "cutoff"))))
 

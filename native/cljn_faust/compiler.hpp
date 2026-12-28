@@ -194,6 +194,8 @@ namespace cfaust
   inline long long import_source(std::string const &src, std::string const &lib_dir)
   {
     require_session();
+    refuse_nul(src, "Faust code");
+    refuse_nul(lib_dir, "the library path");
     char const *av[] = { "-I", lib_dir.c_str(), nullptr };
     int in = 0, out = 0;
     std::string err;

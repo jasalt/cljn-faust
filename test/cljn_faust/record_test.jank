@@ -6,6 +6,7 @@
   (:include "cljn_faust/record_check.hpp" "cljn_faust/export_check.hpp"))
 
 (def file "target/record-test/out.wav")
+(def cut "target/record-test/cut.wav")
 (defsynth counter [] [:/ [:faust "ba.time"] 16777216.0])
 (defsynth sides [] [0.25 -0.5])
 
@@ -35,6 +36,10 @@
   (check "a new recording has nothing of the last" (= 100 (:frames (stop-recording!))))
   (check "stopping twice is an error" (re-find #"not recording" (or (error-of stop-recording!) "")))
   (check "a path that can't be written is an error" (re-find #"can't write" (or (error-of #(record! "target/none/x.wav")) "")))
+
+  (io/remove! cut)
+  (check "a path with a NUL is an error, and no file"
+         (and (re-find #"NUL" (or (error-of #(record! (str cut (char 0) "tail"))) "")) (not (io/exists? cut))))
 
   ;; Real time, while the synth keeps the engine busy
   (play! counter)

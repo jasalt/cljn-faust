@@ -72,6 +72,7 @@ namespace cfaust
 
   inline void write_text(std::string const &path, std::string const &text)
   {
+    refuse_nul(path, "the path");
     std::ofstream o{ path };
     o << text;
     o.close();

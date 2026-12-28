@@ -97,4 +97,8 @@
          (re-find #"sequential composition" (or (error-of #(s/with-session (cpp/cfaust.box_source (s/seq-box (s/wire) (s/par-box (s/wire) (s/wire)))))) "")))
   (check "an unwritable path is an error" (re-find #"can't write" (or (error-of #(write-program! ex/bass "/nonexistent/x.cpp")) "")))
 
+  (check "a path with a NUL is an error, and no file"
+         (and (re-find #"NUL" (or (error-of #(write-program! ex/bass (str dir "bad.cpp" (char 0) "tail"))) ""))
+              (not (io/exists? (str dir "bad.cpp")))))
+
   (finish! "export-test"))

@@ -898,6 +898,7 @@ namespace cfaust
 
   inline void start_recording(std::string const &path)
   {
+    refuse_nul(path, "the path");
     std::lock_guard<std::mutex> const r{ tape.control };
     std::lock_guard<std::mutex> const l{ eng.control };
     tape.start(path, eng.sr);

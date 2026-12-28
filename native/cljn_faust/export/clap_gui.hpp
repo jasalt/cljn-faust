@@ -151,7 +151,7 @@ namespace cfaust_gui
     [](clap_plugin_t const *c, char const *api, bool floating) {
       return window_of(c).timers && gui_supported(c, api, floating);
     },
-    [](clap_plugin_t const *c) { window_of(c).close(); },
+    [](clap_plugin_t const *c) { cfaust::guarded([&] { window_of(c).close(); }); },
     [](clap_plugin_t const *, double) { return false; },
     [](clap_plugin_t const *c, uint32_t *w, uint32_t *h) {
       *w = uint32_t(window_of(c).width);
@@ -172,7 +172,7 @@ namespace cfaust_gui
       p.w.resize(p.width, p.height);
       return true;
     },
-    [](clap_plugin_t const *c, clap_window_t const *parent) { return window_of(c).attach(parent->x11); },
+    [](clap_plugin_t const *c, clap_window_t const *parent) { return cfaust::guarded(false, [&] { return window_of(c).attach(parent->x11); }); },
     [](clap_plugin_t const *, clap_window_t const *) { return false; },
     [](clap_plugin_t const *, char const *) {},
     [](clap_plugin_t const *c) {

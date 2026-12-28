@@ -27,6 +27,10 @@ namespace cfaust
 #embed "export/wav_main.cpp"
     , 0
   };
+  inline constexpr char guarded_text[] = {
+#embed "export/guarded.hpp"
+    , 0
+  };
   inline constexpr char clap_text[] = {
 #embed "export/clap_main.cpp"
     , 0

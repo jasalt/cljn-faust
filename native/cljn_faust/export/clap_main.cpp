@@ -9,6 +9,8 @@
 
 namespace
 {
+  using cfaust::guarded;
+
   struct plugin
   {
     // Parameters that the host sees: one per path. Values live here, because the
@@ -93,10 +95,13 @@ namespace
 
     bool activate(double rate)
     {
-      sound = make(int(rate));
       links.clear();
-      for(auto const &p : sound->params)
+      sound.reset();
+      if(!(rate >= 1 && rate <= 10000000)) return false;
+      auto next = make(int(rate));
+      for(auto const &p : next->params)
         if(knob *k = find(p->path)) links.push_back({ p.get(), k });
+      sound = std::move(next);
       return true;
     }
 
@@ -242,16 +247,18 @@ namespace
   {
     if(index >= params_count(c)) return false;
     auto const &k = *self(c)->knobs[index];
-    std::memset(i, 0, sizeof *i);
-    i->id = k.id;
-    i->flags = CLAP_PARAM_IS_AUTOMATABLE;
-    auto const slash = k.path.rfind('/');
-    std::snprintf(i->name, sizeof i->name, "%s", k.path.c_str() + (slash == std::string::npos ? 0 : slash + 1));
-    std::snprintf(i->module, sizeof i->module, "%s", slash == std::string::npos ? "" : k.path.substr(0, slash).c_str());
-    i->min_value = k.lo;
-    i->max_value = k.hi;
-    i->default_value = k.init;
-    return true;
+    return guarded(false, [&] {
+      std::memset(i, 0, sizeof *i);
+      i->id = k.id;
+      i->flags = CLAP_PARAM_IS_AUTOMATABLE;
+      auto const slash = k.path.rfind('/');
+      std::snprintf(i->name, sizeof i->name, "%s", k.path.c_str() + (slash == std::string::npos ? 0 : slash + 1));
+      std::snprintf(i->module, sizeof i->module, "%s", slash == std::string::npos ? "" : k.path.substr(0, slash).c_str());
+      i->min_value = k.lo;
+      i->max_value = k.hi;
+      i->default_value = k.init;
+      return true;
+    });
   }
   bool params_value(clap_plugin_t const *c, clap_id id, double *v)
   {
@@ -285,10 +292,10 @@ namespace
 
   char const state_head[] = "cljn-faust-state 1\n";
 
-  bool state_save(clap_plugin_t const *c, clap_ostream_t const *s)
+  bool save(plugin const &p, clap_ostream_t const *s)
   {
     std::string text = state_head;
-    for(auto const &k : self(c)->knobs)
+    for(auto const &k : p.knobs)
     {
       float const v = k->value.load(std::memory_order_relaxed);
       uint32_t bits;
@@ -304,7 +311,7 @@ namespace
     return true;
   }
 
-  bool state_load(clap_plugin_t const *c, clap_istream_t const *s)
+  bool load(plugin const &p, clap_istream_t const *s)
   {
     std::string text;
     char chunk[512];
@@ -325,15 +332,18 @@ namespace
       if(i == at || i >= end || text[i] != ' ') return false;
       float v;
       std::memcpy(&v, &bits, 4);
-      if(auto *k = self(c)->find(text.substr(i + 1, end - i - 1))) plugin::set(*k, v);
+      if(auto *k = p.find(text.substr(i + 1, end - i - 1))) plugin::set(*k, v);
       at = end + 1;
     }
-    auto const *host = self(c)->host;
+    auto const *host = p.host;
     if(auto const *hp = static_cast<clap_host_params_t const *>(host->get_extension(host, CLAP_EXT_PARAMS)))
       hp->rescan(host, CLAP_PARAM_RESCAN_VALUES);
     return true;
   }
-  clap_plugin_state_t const state_ext = { state_save, state_load };
+  clap_plugin_state_t const state_ext = {
+    [](clap_plugin_t const *c, clap_ostream_t const *s) { return guarded(false, [&] { return save(*self(c), s); }); },
+    [](clap_plugin_t const *c, clap_istream_t const *s) { return guarded(false, [&] { return load(*self(c), s); }); }
+  };
 
   // ---- plugin, factory, entry ----
 
@@ -365,37 +375,37 @@ namespace
   clap_plugin_t const *factory_create(clap_plugin_factory_t const *, clap_host_t const *host, char const *id)
   {
     if(std::strcmp(id, plugin_id)) return nullptr;
-    try
-    {
+    return guarded<clap_plugin_t const *>(nullptr, [&] {
       auto *p = new plugin;
       p->host = host;
       p->clap = { &descriptor, p,
                   [](clap_plugin_t const *c) {
 #ifdef CLJN_FAUST_GUI
-                    self(c)->gui.init(self(c)->host);
-#endif
+                    return guarded(false, [&] { self(c)->gui.init(self(c)->host); return true; });
+#else
                     return c != nullptr;
+#endif
                   },
                   [](clap_plugin_t const *c) {
 #ifdef CLJN_FAUST_GUI
-                    self(c)->gui.close();
+                    guarded([&] { self(c)->gui.close(); });
 #endif
                     delete self(c);
                   },
-                  [](clap_plugin_t const *c, double rate, uint32_t, uint32_t) { return self(c)->activate(rate); },
+                  [](clap_plugin_t const *c, double rate, uint32_t, uint32_t) {
+                    return guarded(false, [&] { return self(c)->activate(rate); });
+                  },
                   [](clap_plugin_t const *c) { self(c)->links.clear(); self(c)->sound.reset(); },
                   [](clap_plugin_t const *) { return true; },
                   [](clap_plugin_t const *) {},
                   [](clap_plugin_t const *c) { self(c)->reset(); },
-                  [](clap_plugin_t const *c, clap_process_t const *pr) { return self(c)->process(pr); },
+                  [](clap_plugin_t const *c, clap_process_t const *pr) {
+                    return guarded<clap_process_status>(CLAP_PROCESS_ERROR, [&] { return self(c)->process(pr); });
+                  },
                   get_extension,
                   [](clap_plugin_t const *) {} };
       return &p->clap;
-    }
-    catch(...)
-    {
-      return nullptr;
-    }
+    });
   }
   clap_plugin_factory_t const factory = { factory_count, factory_descriptor, factory_create };
 }

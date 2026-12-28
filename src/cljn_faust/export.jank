@@ -142,6 +142,7 @@
                    "static constexpr char const *plugin_id = " (quoted id) ";\n"
                    "static constexpr int note_count = " notes ";\n"
                    "static constexpr bool plugin_is_effect = " effect? ";\n\n"
+                   (header-part (str cpp/cfaust.guarded_text))
                    (when gui?
                      (str "// The window needs Pugl, https://github.com/lv2/pugl, and Dear ImGui,\n"
                           "// https://github.com/ocornut/imgui.\n#define CLJN_FAUST_GUI\n"

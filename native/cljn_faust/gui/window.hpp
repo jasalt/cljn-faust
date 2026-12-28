@@ -25,7 +25,7 @@ namespace cfaust_gui
   {
     static constexpr int min_width = 240, min_height = 160;
 
-    std::function<void()> draw; // makes one frame with ImGui calls
+    std::function<void()> draw; // makes one frame with ImGui calls; if it throws, the frame is cut short
     int width{ 0 }, height{ 0 };
     long frames{ 0 };
     bool closing{ false }; // the user asked for it
@@ -53,7 +53,9 @@ namespace cfaust_gui
       puglSetHandle(view, this);
       puglSetBackend(view, puglGlBackend());
       puglSetEventFunc(view, [](PuglView *v, PuglEvent const *e) {
-        static_cast<window *>(puglGetHandle(v))->handle(*e);
+        // Pugl is C, so nothing may be thrown through it.
+        try { static_cast<window *>(puglGetHandle(v))->handle(*e); }
+        catch(...) { return PUGL_UNKNOWN_ERROR; }
         return PUGL_SUCCESS;
       });
       puglSetViewString(view, PUGL_WINDOW_TITLE, title);
@@ -138,6 +140,9 @@ namespace cfaust_gui
         ImGui::SetCurrentContext(gui);
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().LogFilename = nullptr;
+        // A frame that was cut short is closed by ImGui, without an assert.
+        ImGui::GetIO().ConfigErrorRecoveryEnableAssert = false;
+        ImGui::GetIO().ConfigErrorRecoveryEnableTooltip = false;
         if(!ImGui_ImplOpenGL3_Init())
         {
           ImGui::DestroyContext(gui);
@@ -212,7 +217,8 @@ namespace cfaust_gui
       last = now;
       ImGui_ImplOpenGL3_NewFrame();
       ImGui::NewFrame();
-      if(draw) draw();
+      try { if(draw) draw(); }
+      catch(...) {} // the next frame tries again
       ImGui::Render();
       glViewport(0, 0, width, height);
       glClearColor(0.06f, 0.08f, 0.09f, 1);
@@ -220,10 +226,11 @@ namespace cfaust_gui
       ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
       if(capture)
       {
+        capture = false;
+        captured.clear(); // stays empty if there is no memory
         captured.resize(std::size_t(width) * std::size_t(height) * 3);
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
         glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, captured.data());
-        capture = false;
       }
       ++frames;
     }

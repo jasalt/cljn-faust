@@ -129,6 +129,11 @@
                     "test/cljn_faust/clap_gui_host.cpp -o " dir "gui-host -ldl")))
   (check "the window works in a host" (zero? (sh dir "gui-host " dir "bass-gui.clap")))
 
+  (check "the failure test builds"
+         (zero? (sh "c++ -O1 -g -std=c++17 -Wall -DPLUGIN='\"organ-gui.cpp\"' -I " dir " -I \"$CLAP_PREFIX/include\" "
+                    "test/cljn_faust/clap_faults.cpp $(scripts/build-gui --flags) -o " dir "faults")))
+  (check "no exception reaches the host" (zero? (sh dir "faults")))
+
   (doseq [n ["bass" "pad" "drums" "room" "organ" "probe" "bass-gui" "room-gui"]] (validate! n))
 
   (sh "ldd " dir "organ.clap > " dir "ldd.txt; nm -D --defined-only " dir "organ.clap > " dir "nm.txt; ls -l " dir "*.clap")

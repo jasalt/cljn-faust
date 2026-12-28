@@ -15,8 +15,14 @@
             (str/join "\n"))
        "\n\n"))
 
+(def licence-note
+  (str "// The parts that come from cljn-faust are subject to the terms of the Mozilla\n"
+       "// Public License, v. 2.0. If a copy of the MPL was not distributed with this\n"
+       "// file, You can obtain one at https://mozilla.org/MPL/2.0/.\n"))
+
 (defn common-source []
-  (str (header-part (str cpp/cfaust.base_text))
+  (str licence-note
+       (header-part (str cpp/cfaust.base_text))
        (header-part (str cpp/cfaust.params_text))))
 
 (defn write-program!

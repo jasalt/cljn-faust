@@ -128,7 +128,7 @@ namespace. The window follows `play!`, `ctl!`, `stop!` and changed `defsynth`s.
   still compile new sounds, but has no `eval`; `AOT=dynamic` has. Both need libfaust from the Nix
   store. `AOT=... ./run-tests` tests such programs.
 - `nix develop -c ./bench` measures compile times, rendering and memory.
-- [plan.md](plan.md): design and phases. [docs/adr](docs/adr/README.md): decisions and measurements.
+- [docs/archive/plan.md](docs/archive/plan.md): archived design and phases. [docs/adr](docs/adr/README.md): decisions and measurements.
 - [docs/gotchas.md](docs/gotchas.md): traps worth knowing before editing native code.
 
 ## Licence

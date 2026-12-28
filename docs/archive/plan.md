@@ -3,7 +3,7 @@
 Goal: a live-programmable synthesis environment where Clojure code builds Faust Box/Signal
 graphs directly, compiles them to native code in process, and swaps them into running audio.
 
-Task status lives in beads (`bd ready`, `bd list`). Decisions live in [docs/adr](docs/adr/README.md).
+Task status lives in beads (`bd ready`, `bd list`). Decisions live in [docs/adr](../adr/README.md).
 This file holds the reasoning. Source: `ideation.md`, Faust 2.95.5 and master 2.98.4, and the
 sibling projects.
 
@@ -23,7 +23,7 @@ The basic idea works. Spikes in `spikes/` ran inside a ClojureNative JIT process
 | Do invalid graphs fail cleanly? | Yes for one arity error; more cases needed |
 
 One trap: ClojureNative's global C++ locale corrupts Faust's numbers and causes crashes. See the
-[locale ADR](docs/adr/2026-12-27-classic-locale-for-libfaust.md).
+[locale ADR](../adr/2026-12-27-classic-locale-for-libfaust.md).
 
 Hot swap and polyphony work on the null driver. Not tested yet: real audio output and any platform
 except x86_64 Linux.
@@ -66,7 +66,7 @@ Principles:
 
 The main semantic trap is that using `(wire)` twice in a Box graph means two inputs, not one
 shared input. Graph data therefore uses named inputs, and lowering does the splitting. See the
-[named inputs ADR](docs/adr/2026-12-27-boxes-with-named-inputs.md).
+[named inputs ADR](../adr/2026-12-27-boxes-with-named-inputs.md).
 
 ### Turning it into code
 
@@ -116,20 +116,20 @@ research, not a promise.
 Standalone C++ export, CLAP plugin, and a UI built on `../cljn-qt`.
 **Done when** an exported synth matches the live one offline and runs without ClojureNative, libfaust
 or LLVM. Reached for programs and CLAP plugins in our test host and in Qtractor. The
-UI works offscreen ([ADR](docs/adr/2026-12-27-live-ui.md)); nobody has used it on a desktop yet.
+UI works offscreen ([ADR](../adr/2026-12-27-live-ui.md)); nobody has used it on a desktop yet.
 
 ### Phase 5: Playing music
 
 `ideation.md` asks for musical structures and an Overtone-like environment. Loops of notes as data,
-timed by the audio thread ([ADR](docs/adr/2026-12-27-note-loops.md)), and recording to a file
-([ADR](docs/adr/2026-12-27-recording.md)). Both work on the null driver.
+timed by the audio thread ([ADR](../adr/2026-12-27-note-loops.md)), and recording to a file
+([ADR](../adr/2026-12-27-recording.md)). Both work on the null driver.
 MIDI input is left out until someone can test it with a keyboard.
 **Done when** loops play in time, can be replaced while they sound, and a session can be kept as a
 file.
 
 ### Real-time processing research
 
-[Research plan](docs/real-time-processing.md) (`cljn-faust-wly`): can ClojureNative numerical
+[Research plan](../real-time-processing.md) (`cljn-faust-wly`): can ClojureNative numerical
 kernels run without the Clojure runtime on an unregistered audio thread? Start offline with
 waveform correlation and stereo gain. Keep the C++ callback unless the evidence supports a
 separate decision. A reproducible negative result is useful too.
@@ -163,5 +163,5 @@ than real time. 1000 recompiles while playing gave no xruns, a worst block of 0.
 ## 7. Decisions still open
 
 None at the moment. The last one was the CLAP plugin: it follows the structure of the `../jank-synth`
-wrapper but shares its note code with our engine ([ADR](docs/adr/2026-12-27-clap-export.md)). New
+wrapper but shares its note code with our engine ([ADR](../adr/2026-12-27-clap-export.md)). New
 questions go here and become ADRs when their tasks close.

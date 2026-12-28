@@ -12,6 +12,7 @@
 // whoever is running one, so freeing an id never pulls code from under it.
 #pragma once
 
+#include <cljn_faust/checks.hpp>
 #include <cljn_faust/locale.hpp>
 #include <cljn_faust/params.hpp>
 
@@ -222,8 +223,9 @@ namespace cfaust
 
   // Every input channel gets `input`. State carries on from earlier renders.
   // Read the samples with rendered. One thread per processor at a time.
-  inline int render(long long id, int frames, double input)
+  inline int render(long long id, long long frame_count, double input)
   {
+    int const frames = to_int(frame_count, "the frame count");
     if(frames < 0) throw std::runtime_error("negative frame count");
     auto const p = get_processor(id);
     int const ni = p->instance->getNumInputs(), no = p->instance->getNumOutputs(), block = 256;
@@ -234,9 +236,9 @@ namespace cfaust
     for(auto &v : out) op.push_back(v.data());
     p->rendered_frames = frames;
     p->rendered.assign(size_t(no) * frames, 0.0f);
-    for(int off = 0; off < frames; off += block)
+    for(int off = 0, n; off < frames; off += n)
     {
-      int const n = std::min(block, frames - off);
+      n = std::min(block, frames - off);
       p->instance->compute(n, ip.data(), op.data());
       for(int c = 0; c < no; ++c)
         std::copy(out[c].begin(), out[c].begin() + n, p->rendered.begin() + size_t(c) * frames + off);

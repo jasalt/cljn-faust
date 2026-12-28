@@ -91,6 +91,8 @@
 
 ;; Hold the shared owner across each DSP call, even if another thread frees the id.
 (defn init! [processor sample-rate]
+  (when-not (<= 1 sample-rate 2147483647)
+    (throw (ex-info "the sample rate is out of range" {:value sample-rate})))
   (let [p (cpp/cfaust.get_processor processor)]
     (cpp/.init (cpp/.-instance (cpp/* (cpp/.get p))) sample-rate))
   processor)

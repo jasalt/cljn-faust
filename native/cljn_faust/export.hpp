@@ -64,10 +64,10 @@ namespace cfaust
   inline std::string box_source(long long h) { return dsp_source(h, "mydsp", "dsp", "", false); }
 
   // Construct the actual instrument so missing note controls fail before export.
-  inline void check_instrument(long long trial, int notes)
+  inline void check_instrument(long long trial, long long notes)
   {
     auto const p = get_processor(trial);
-    instrument const i{ [&] { return p->owner->instantiate(); }, 48000, notes };
+    instrument const i{ [&] { return p->owner->instantiate(); }, 48000, to_int(notes, "the note count") };
   }
 
   inline void write_text(std::string const &path, std::string const &text)

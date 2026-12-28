@@ -93,6 +93,21 @@
   (check "stopping one slot leaves the other" (close? 0.25 (last (first (e/capture 1200)))))
   (e/silence! 2)
   (check "bad slot number is an error" (some? (error-of #(e/silence! e/slot-count))))
+  ;; These have valid lower 32 bits
+  (let [big 4294967296
+        p (l/compile-graph {:inputs [] :outputs [0.5]})]
+    (check "slot numbers aren't cut to 32 bits"
+           (every? #(re-find #"no such slot" (or (error-of %) ""))
+                   [#(e/play! big p) #(e/play-poly! big p 4) #(e/silence! big) #(e/route big) #(e/route! big 0)
+                    #(e/route! 0 big) #(e/params big) #(e/notes-off! big) #(e/sounding-notes big)]))
+    (check "nor are voice, frame and sample counts"
+           (every? error-of [#(e/play-poly! 0 p (+ big 8)) #(e/capture (+ big 16)) #(e/capture 16 (+ big 16))
+                             #(e/scope (+ big 4)) #(s/render p (+ big 4) 0.0)]))
+    (check "nor are rates and block sizes"
+           (every? error-of [#(e/start-audio! :null (+ big 48000) 256) #(e/start-audio! :null 48000 (+ big 256))
+                             #(s/init! p (+ big 48000))]))
+    (check "a block size near the limit works" (= 300 (count (first (e/capture 300 2147483647)))))
+    (s/free! p))
   (e/silence! 0)
   (e/capture 1200)
   (e/collect!)

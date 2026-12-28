@@ -43,7 +43,10 @@ namespace cfaust
   inline gui_closer closes_gui_first;
 
   inline std::string open_gui() { return cfaust_gui::open_window({ gui_params, gui_set, gui_scope, gui_stats }); }
-  inline void add_gui_synth(cfaust_gui::live_synths &all, int slot, std::string const &name) { all.push_back({ slot, name }); }
+  inline void add_gui_synth(cfaust_gui::live_synths &all, long long slot, std::string const &name)
+  {
+    all.push_back({ to_int(slot, "the slot"), name });
+  }
 
   // For tests: drags a control up by so many pixels, or types into it.
   inline bool gui_has(std::string const &control)
@@ -51,10 +54,10 @@ namespace cfaust
     int x, y;
     return cfaust_gui::find_control(control, x, y);
   }
-  inline bool gui_drag(std::string const &control, int up)
+  inline bool gui_drag(std::string const &control, long long up)
   {
     int x, y;
-    return cfaust_gui::find_control(control, x, y) && cfaust_gui::drag(x, y, x, y - up);
+    return cfaust_gui::find_control(control, x, y) && cfaust_gui::drag(x, y, x, to_int(y - static_cast<long long>(to_int(up, "the distance")), "the distance"));
   }
   inline bool gui_type(std::string const &control, std::string const &digits)
   {

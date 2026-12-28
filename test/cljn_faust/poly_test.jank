@@ -99,6 +99,8 @@
          (and (re-find #"gate" (or (error-of #(play-poly! no-gate 4)) ""))
               (re-find #"each note" (or (error-of #(ctl! hz :freq 3)) ""))
               (re-find #"127" (or (error-of #(note-on! hz 128)) ""))
+              (re-find #"127" (or (error-of #(note-on! hz (+ 4294967296 60))) ""))
+              (re-find #"127" (or (error-of #(note-off! hz (+ 4294967296 69))) ""))
               (re-find #"gain" (or (error-of #(note-on! hz 60 2)) ""))
               (re-find #"64" (or (error-of #(play-poly! hz 65)) ""))
               (re-find #"waiting" (or (error-of #(dotimes [_ 300] (note-on! hz 60))) ""))))

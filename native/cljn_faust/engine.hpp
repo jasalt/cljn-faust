@@ -11,6 +11,7 @@
 // if the queue is full it simply stays put until there is room.
 #pragma once
 
+#include <cljn_faust/checks.hpp>
 #include <cljn_faust/compiler.hpp>
 #include <cljn_faust/instrument.hpp>
 #include <cljn_faust/recorder.hpp>
@@ -602,8 +603,9 @@ namespace cfaust
   }
 
   // ---- control API (any thread but the audio thread) ----------------------------
+  // Slots, counts and pitches are long long, as in ClojureNative, until checked.
 
-  inline slot &slot_at(int i)
+  inline slot &slot_at(long long i)
   {
     if(i < 0 || i >= slot_count) throw std::runtime_error("no such slot");
     return eng.slots[i];
@@ -615,7 +617,7 @@ namespace cfaust
     eng.collect_locked();
   }
 
-  inline void hand_over(int i, code_ref c, int notes)
+  inline void hand_over(long long i, code_ref c, int notes)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     slot &s = slot_at(i);
@@ -644,13 +646,13 @@ namespace cfaust
     delete s.pending.exchange(v, std::memory_order_acq_rel);
     eng.collect_locked();
   }
-  inline void play_processor(int i, long long id) { hand_over(i, get_processor(id)->owner, 0); }
-  inline void play_notes(int i, long long id, int notes)
+  inline void play_processor(long long i, long long id) { hand_over(i, get_processor(id)->owner, 0); }
+  inline void play_notes(long long i, long long id, long long notes)
   {
     if(notes < 1 || notes > 64) throw std::runtime_error("1 to 64 notes can sound at once");
-    hand_over(i, get_processor(id)->owner, notes);
+    hand_over(i, get_processor(id)->owner, int(notes));
   }
-  inline void play_silence(int i) { hand_over(i, nullptr, 0); }
+  inline void play_silence(long long i) { hand_over(i, nullptr, 0); }
 
   inline int collect() { std::lock_guard<std::mutex> const l{ eng.control }; return eng.collect_locked(); }
 
@@ -658,11 +660,12 @@ namespace cfaust
 
   // Sends a slot's output to another slot's input, or to the main mix if `to` is
   // the slot itself.
-  inline void set_route(int i, int to)
+  inline void set_route(long long from_slot, long long to_slot)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
-    slot_at(i);
-    slot_at(to);
+    slot_at(from_slot);
+    slot_at(to_slot);
+    int const i = int(from_slot), to = int(to_slot);
     route_map const r = eng.routes.load(std::memory_order_relaxed);
     if(to != i)
       for(int at = to;; at = route_of(r, at))
@@ -672,21 +675,25 @@ namespace cfaust
       }
     eng.routes.store(with_route(r, i, to), std::memory_order_release);
   }
-  inline int get_route(int i)
+  inline int get_route(long long i)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     slot_at(i);
-    return route_of(eng.routes.load(std::memory_order_relaxed), i);
+    return route_of(eng.routes.load(std::memory_order_relaxed), int(i));
   }
 
   // ---- notes -------------------------------------------------------------------
 
-  inline void send_note(int i, note_event e)
+  inline int to_pitch(long long pitch)
+  {
+    if(pitch < 0 || pitch > 127) throw std::runtime_error("notes go from 0 to 127");
+    return int(pitch);
+  }
+  inline void send_note(long long i, note_event e)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     slot &s = slot_at(i);
     if(!s.newest || !s.newest->poly) throw std::runtime_error("this sound isn't played by notes; use play-poly!");
-    if(e.kind != note_event::all_off && (e.pitch < 0 || e.pitch > 127)) throw std::runtime_error("notes go from 0 to 127");
     if(!(e.gain >= 0 && e.gain <= 1)) throw std::runtime_error("gain goes from 0 to 1");
     if(!s.newest->notes.push(e)) throw std::runtime_error("too many notes waiting; is audio running?");
     if(e.kind == note_event::all_off)
@@ -697,10 +704,10 @@ namespace cfaust
     else s.forget(e.pitch);
     if(e.kind == note_event::on) s.held.push_back(e);
   }
-  inline void note_on(int i, int pitch, double gain) { send_note(i, { note_event::on, pitch, float(gain) }); }
-  inline void note_off(int i, int pitch) { send_note(i, { note_event::off, pitch, 0 }); }
-  inline void notes_off(int i) { send_note(i, { note_event::all_off, 0, 0 }); }
-  inline int sounding_notes(int i)
+  inline void note_on(long long i, long long pitch, double gain) { send_note(i, { note_event::on, to_pitch(pitch), float(gain) }); }
+  inline void note_off(long long i, long long pitch) { send_note(i, { note_event::off, to_pitch(pitch), 0 }); }
+  inline void notes_off(long long i) { send_note(i, { note_event::all_off, 0, 0 }); }
+  inline int sounding_notes(long long i)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     voice *v = slot_at(i).newest;
@@ -718,12 +725,12 @@ namespace cfaust
     p.length = length;
     return p;
   }
-  inline void add_note(pattern &p, double at, double length, int pitch, double gain)
+  inline void add_note(pattern &p, double at, double length, long long pitch, double gain)
   {
     if(pitch < 0 || pitch >= 128 || p.notes.size() >= 4096) throw std::runtime_error("invalid pattern note");
-    p.notes.push_back({ at, length, pitch, float(gain) });
+    p.notes.push_back({ at, length, int(pitch), float(gain) });
   }
-  inline void set_loop(int i, pattern &p)
+  inline void set_loop(long long i, pattern &p)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     slot &s = slot_at(i);
@@ -738,7 +745,7 @@ namespace cfaust
 
   // ---- parameters of a slot's newest voice -----------------------------------------
 
-  inline std::vector<param *> newest_params(int slot, std::string const &name)
+  inline std::vector<param *> newest_params(long long slot, std::string const &name)
   {
     voice *v = slot_at(slot).newest;
     if(!v) throw std::runtime_error("nothing is playing");
@@ -751,7 +758,7 @@ namespace cfaust
   // Makes all the changes, in order, or throws and makes none. Values are clamped
   // to the parameter's range; `changes` then holds the ones used. The audio thread
   // may still hear the first of them a block before the last.
-  inline void set_params(int slot, param_changes &changes)
+  inline void set_params(long long slot, param_changes &changes)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     std::vector<std::vector<param *>> found;
@@ -773,7 +780,7 @@ namespace cfaust
     double value, initial, minimum, maximum, step;
   };
   using param_list = std::vector<param_info>;
-  inline param_list list_params(int slot)
+  inline param_list list_params(long long slot)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     voice *v = slot_at(slot).newest;
@@ -803,8 +810,9 @@ namespace cfaust
     eng.warm_up = ms * 0.001;
   }
 
-  inline void start_null(int sr, int frames)
+  inline void start_null(long long rate, long long block)
   {
+    int const sr = to_int(rate, "the sample rate"), frames = to_int(block, "the block size");
     std::lock_guard<std::mutex> const l{ eng.control };
     if(frames <= 0) throw std::runtime_error("block size must be positive");
     eng.prepare_locked(sr);
@@ -836,13 +844,15 @@ namespace cfaust
     return paContinue;
   }
 
-  inline void start_portaudio(int sr, int frames)
+  inline void start_portaudio(long long rate, long long block)
   {
+    int const sr = to_int(rate, "the sample rate"), frames = to_int(block, "the block size");
+    if(frames < 0) throw std::runtime_error("block size must not be negative");
     std::lock_guard<std::mutex> const l{ eng.control };
     eng.prepare_locked(sr);
     PaError e = Pa_Initialize();
     if(e != paNoError) throw std::runtime_error(std::string("PortAudio: ") + Pa_GetErrorText(e));
-    e = Pa_OpenDefaultStream(&eng.stream, 0, 2, paFloat32, sr, frames, pa_callback, nullptr);
+    e = Pa_OpenDefaultStream(&eng.stream, 0, 2, paFloat32, sr, static_cast<unsigned long>(frames), pa_callback, nullptr);
     if(e == paNoError && (e = Pa_StartStream(eng.stream)) != paNoError) Pa_CloseStream(eng.stream);
     if(e != paNoError)
     {
@@ -856,22 +866,26 @@ namespace cfaust
   inline void stop_audio() { std::lock_guard<std::mutex> const l{ eng.control }; eng.stop_locked(); }
 
   // Renders through the engine without a driver, in blocks of `block` frames.
-  inline void capture_locked(int frames, int block)
+  inline void capture_locked(long long frame_count, long long block_size)
   {
+    int const frames = to_int(frame_count, "the frame count"), block = to_int(block_size, "the block size");
     if(eng.driver != driver_kind::none) throw std::runtime_error("audio is already running");
     if(frames < 0 || block <= 0) throw std::runtime_error("bad frame count or block size");
     eng.captured.assign(size_t(frames) * 2, 0.0f);
-    for(int off = 0; off < frames; off += block)
-      eng.render(eng.captured.data() + size_t(off) * 2, std::min(block, frames - off));
+    for(int off = 0, n; off < frames; off += n)
+    {
+      n = std::min(block, frames - off);
+      eng.render(eng.captured.data() + size_t(off) * 2, n);
+    }
     eng.collect_locked();
   }
-  inline void capture(int frames, int block)
+  inline void capture(long long frames, long long block)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     capture_locked(frames, block);
   }
   // The same, returning the samples: left, then right. The mix holds no NaN.
-  inline std::vector<std::vector<float>> capture_channels(int frames, int block)
+  inline std::vector<std::vector<float>> capture_channels(long long frames, long long block)
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     capture_locked(frames, block);
@@ -907,9 +921,10 @@ namespace cfaust
 
   // The latest n samples of the output, oldest first. Never waits for audio.
   using samples = std::vector<float>;
-  inline samples scope(int n)
+  inline samples scope(long long count)
   {
-    if(n < 0 || n > int(engine::scope_size) / 2) throw std::runtime_error("the scope holds 4096 samples");
+    if(count < 0 || count > int(engine::scope_size) / 2) throw std::runtime_error("the scope holds 4096 samples");
+    int const n = int(count);
     unsigned const from = eng.scope_head.load(std::memory_order_acquire) - unsigned(n);
     samples r(static_cast<size_t>(n));
     for(int i = 0; i < n; ++i) r[size_t(i)] = eng.scope[(from + unsigned(i)) % engine::scope_size].load(std::memory_order_relaxed);

@@ -111,21 +111,20 @@ To use a sound inside another C++ program, write only its class, and once the he
 
 `:double?` calculates in double precision; `:base` and `:include` set another base class.
 
-For a window with sliders, a scope and the last error, put
-[cljn-qt](https://github.com/jasalt/cljn-qt) next to this project and use the `ui` shell:
+For a window with knobs, a scope and the last error, call `(cljn-faust.ui/open!)` in the REPL after
+requiring the namespace, or try it with the example synths:
 
 ```sh
-nix develop .#ui -c ./dev live-window   # the example synths
+nix develop -c ./dev live-window
 ```
 
-In a REPL started with `nix develop .#ui -c ./dev`, call `(cljn-faust.ui/open!)` after requiring the
-namespace. The window follows `play!`, `ctl!`, `stop!` and changed `defsynth`s.
+It needs X11 or XWayland. The window follows `play!`, `ctl!`, `stop!` and changed `defsynth`s.
 
 ## Working on it
 
 - `./verify affected` checks local edits; `./verify quick` runs session and graph tests. See [Testing](docs/testing.md) for full checks, timings and the test REPL.
 
-- `nix develop -c ./run-tests` runs all tests; `nix develop .#ui -c ./run-tests` includes the window.
+- `nix develop -c ./run-tests` runs all tests.
 - `AOT=static nix develop -c ./dev <namespace>` builds a program in `target/` and runs it. It can
   still compile new sounds, but has no `eval`; `AOT=dynamic` has. Both need libfaust from the Nix
   store. `AOT=... ./run-tests` tests such programs.

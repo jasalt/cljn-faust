@@ -1,7 +1,7 @@
 # Gotchas
 
 ClojureNative and libfaust traps hit in this project. See also
-`../cljn-qt/docs/clojurenative-gotchas.md` and `../jank-synth/docs/gotchas.md`.
+`../jank-synth/docs/gotchas.md`.
 
 ## A `thread_local` with a destructor crashes the JIT process at exit
 
@@ -84,9 +84,10 @@ under `stdbuf -oL` when piped output must appear at once.
 
 ## A missing C++ header may use up all memory
 
-Seen once: with a wrong Qt include path, loading `cljn-qt` reported `'QApplication' file not found`,
-then the process grew to 6 GB and the kernel killed it (exit 137). Two small reproductions without
-Qt just failed normally, so the cause is unknown. To be safe when changing include paths, run under
+Seen once: with a wrong include path to a large GUI library, loading a namespace reported `file not
+found`, then the process grew to 6 GB and the kernel killed it (exit 137). Two small reproductions
+without that library just failed normally, so the cause is unknown. To be safe when
+changing include paths, run under
 `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 ...`.
 
 ## An uncaught C++ exception uses up all memory in the JIT
@@ -96,12 +97,12 @@ caught grew the process to its 4 GB cap within 8 s (exit 137), without printing 
 exception caught with `(catch cpp/std.exception e ...)` was fine. AOT not tested. **Do:** catch C++
 exceptions in `-main` and print `(cpp/.what e)`; use the memory cap above.
 
-## Wait for Qt's thread before a program ends
+## Stop native threads before the JIT frees the code they call
 
-`qt/stop!` in cljn-qt returns before Qt's thread has run its cleanup. In the JIT that thread may
-still be compiling while the main thread shuts LLVM down, which segfaults. Opening the window,
-closing it and exiting crashed 10 of 10 times; since `ui/close!` waits for `qt/running?` to become
-false, 0 of 10. Any future still running at exit may have the same problem; we haven't tested that.
+The window's thread calls inline functions from our headers, which the JIT compiled. If a program
+ended with the window open, that thread crashed in freed code: 5 of 5 times. An `atexit` handler in
+the window's library ran too late. A static object in a JIT-compiled header, whose destructor joins
+the thread, runs early enough: 0 of 5 (`gui_closer` in `gui/engine_link.hpp`).
 
 ## No sound, and ALSA can't open `libasound_module_pcm_pipewire.so`
 

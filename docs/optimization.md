@@ -26,7 +26,7 @@ benchmarked. The graph suite has timing assertions; use serial mode to investiga
   identity, flags, and dependency versions. Compare against a clean build after deliberately changing
   a header. A cached Nix profile does not cache a compiled program.
 - **Shared AOT test executable.** Measure one dispatcher with a fresh process per suite. Check
-  namespace initialization effects, Qt isolation, and static `eval` exclusions before adopting it.
+  namespace initialization effects, window isolation, and static `eval` exclusions before adopting it.
 - **Upstream profiling.** Separate PCH construction, namespace compilation, LLVM and linking time;
   inspect cache keys and disk growth before changing cache policy. Do not clear shared caches as
   part of verification.

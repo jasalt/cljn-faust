@@ -4,7 +4,6 @@
 # Usage: nix develop -c ./dev [<namespace> [args...]]
 #        AOT=dynamic|static ... ./dev <namespace> [args...]   builds a program in
 #          target/aot-<runtime>/<namespace> and runs it; static has no eval
-#        nix develop .#ui -c ./dev ...   also loads Qt, for cljn-faust.ui
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${JANK:?run inside the dev shell: nix develop}"
@@ -17,13 +16,11 @@ flags=("${extra[@]}" -I native -I test -I spikes
   -I "$PORTAUDIO_PREFIX/include" -L "$PORTAUDIO_PREFIX/lib" -l portaudio
 )
 modules=src:test:examples:spikes
-if [ -n "${QT_PREFIX:-}" ]; then
-  qt_src=${CLJN_QT_SRC:-../cljn-qt/src}
-  [ -d "$qt_src/cljn_qt" ] || { echo "dev: no cljn-qt in $qt_src; set CLJN_QT_SRC" >&2; exit 1; }
-  flags+=(-D QT_NO_KEYWORDS -I "$qt_src" -I "$QT_PREFIX/include" -L "$QT_PREFIX/lib")
-  for m in Core Gui Widgets; do flags+=(-I "$QT_PREFIX/include/Qt$m" -l "Qt6$m"); done
-  modules+=":$qt_src"
-fi
+scripts/build-gui
+flags+=(-L "$PWD/target/gui" -l cfaust_gui)
+# libGL loads libGLX_mesa.so and its drivers by name.
+export LD_LIBRARY_PATH=$PWD/target/gui:$MESA_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export LIBGL_DRIVERS_PATH=$MESA_PREFIX/lib/dri
 flags+=(--module-path "$modules")
 if [[ ${1:-} == --test-repl ]]; then
   # Separate history and nREPL port from the live session. Paths are relative

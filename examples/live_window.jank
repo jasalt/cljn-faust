@@ -1,19 +1,18 @@
 (ns live-window
   "The example synths with a window of controls, until it is closed:
-    nix develop .#ui -c ./dev live-window
+    nix develop -c ./dev live-window
   or without a sound card: ... ./dev live-window null"
   (:require [cljn-faust.synth :refer [play! stop! start-audio! stop-audio!]]
             [cljn-faust.ui :as ui]
-            [cljn-qt.core :as qt]
             [example-synths :as ex]))
 
 (defn -main [& args]
   (start-audio! (if (= "null" (first args)) :null :portaudio))
   (play! ex/bass)
   (play! ex/pad)
-  (let [win (ui/open!)]
-    (while (qt/get win :visible)
-      (cpp/jank.runtime.sleep 200)))
+  (ui/open!)
+  (while (ui/open?)
+    (cpp/jank.runtime.sleep 200))
   (stop!)
   (cpp/jank.runtime.sleep 200)
   (ui/close!)

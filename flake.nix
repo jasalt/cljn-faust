@@ -19,9 +19,9 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           jankPkg = jank.packages.${system}.default;
-          qt = pkgs.qt6;
-          plugins = qt.qtbase.qtPluginPrefix;
-          shell = extra: pkgs.mkShellNoCC ({
+        in
+        {
+          default = pkgs.mkShellNoCC {
             # The C++ compiler is for exported programs.
             packages = [ jankPkg pkgs.stdenv.cc ];
 
@@ -35,16 +35,17 @@
             # Nix's ALSA looks for plugins only in its own package, but the default
             # device of most desktops needs PipeWire's.
             ALSA_PLUGIN_DIR = "${pkgs.pipewire}/lib/alsa-lib";
-          } // extra);
-        in
-        {
-          default = shell { };
-          # Adds Qt for cljn-faust.ui. Needs a checkout of
-          # https://github.com/jasalt/cljn-qt next to this one.
-          ui = shell {
-            QT_PREFIX = "${qt.qtbase}";
-            QT_PLUGIN_PATH = "${qt.qtbase}/${plugins}:${qt.qtwayland}/${plugins}";
-            FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+            # The window: Pugl and Dear ImGui are built by scripts/build-gui.
+            IMGUI_SRC = "${pkgs.imgui.src}";
+            PUGL_SRC = "${pkgs.pugl.src}";
+            X11_DEV = "-I ${pkgs.libx11.dev}/include -I ${pkgs.xorgproto}/include";
+            X11_LIB = "${pkgs.libx11}";
+            GL_DEV = "${pkgs.libGL.dev}";
+            GL_LIB = "${pkgs.libGL}";
+            # OpenGL drivers from the same nixpkgs; the system's need its own glibc.
+            MESA_PREFIX = "${pkgs.mesa}";
+            # A screen for the tests.
+            XVFB_RUN = "${pkgs.xvfb-run}/bin/xvfb-run";
           };
         });
     };

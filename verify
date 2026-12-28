@@ -27,7 +27,8 @@ case $mode in
         src/cljn_faust/cache.jank) tests+=(cache-test) ;;
         src/cljn_faust/sounds.jank|examples/example_synths.jank) tests+=(sounds-test) ;;
         src/cljn_faust/synth.jank) tests+=(synth-test poly-test loop-test route-test) ;;
-        src/cljn_faust/ui.jank|examples/live_window.jank) tests+=(ui-test) ;;
+        src/cljn_faust/ui.jank|examples/live_window.jank|native/cljn_faust/gui/live.*|native/cljn_faust/gui/engine_link.hpp) tests+=(ui-test) ;;
+        native/cljn_faust/gui/*|scripts/build-gui) tests+=(ui-test) ;;
         src/cljn_faust/export.jank|native/cljn_faust/export.hpp|native/cljn_faust/export/*) tests+=(export-test clap-test) ;;
         src/cljn_faust/engine.jank|native/cljn_faust/engine.hpp) tests+=(engine-test swap-test params-test loop-test poly-test route-test record-test warm-up-test) ;;
         native/cljn_faust/recorder.hpp) tests+=(record-test) ;;
@@ -44,17 +45,15 @@ case $mode in
   *) usage ;;
 esac
 
-shell=default
-if [[ $mode == full || " ${tests[*]} " == *' ui-test '* ]]; then shell=ui; fi
-echo "verify: $mode ${tests[*]} ($shell)"
+echo "verify: $mode ${tests[*]}"
 # Use a Nix-managed profile, not a saved copy of the user's shell variables.
 # flake.nix currently depends only on the locked inputs, not project sources.
 export NIX_CONFIG="${NIX_CONFIG:-}"$'\nextra-experimental-features = nix-command flakes'
 key=$(sha256sum flake.nix flake.lock | sha256sum | cut -d' ' -f1)
-profile="$PWD/target/verify/$shell-$(uname -m)-$key"
+profile="$PWD/target/verify/default-$(uname -m)-$key"
 mkdir -p target/verify
 if [[ ! -e $profile || ${VERIFY_REFRESH:-0} == 1 ]]; then
-  nix print-dev-env --profile "$profile" ".#$shell" >/dev/null
+  nix print-dev-env --profile "$profile" .#default >/dev/null
 fi
 store_path=$(readlink -e "$profile")
 env_script=$(nix print-dev-env "$store_path")
@@ -66,5 +65,4 @@ if [[ $mode == repl ]]; then
   ./dev --test-repl
   exit
 fi
-if [[ $shell == ui && -z ${QT_PREFIX:-} ]]; then echo 'Missing Qt environment' >&2; exit 1; fi
 ./run-tests -j "${TEST_JOBS:-2}" "${tests[@]}"

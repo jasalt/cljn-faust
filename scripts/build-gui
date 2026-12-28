@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Builds, if missing or outdated:
+#   target/gui/libgui.a          Pugl and Dear ImGui, for exported plugins
+#   target/gui/libcfaust_gui.so  the same with the REPL's window
+# Run inside the dev shell. `build-gui --flags` prints the compiler and linker
+# flags for a plugin exported with {:gui? true}.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${IMGUI_SRC:?run inside the dev shell: nix develop}" "${PUGL_SRC:?}" "${X11_DEV:?}" "${X11_LIB:?}" "${GL_DEV:?}" "${GL_LIB:?}"
+include=(-I "$IMGUI_SRC" -I "$PUGL_SRC/include" $X11_DEV -I "$GL_DEV/include")
+libs=(-L "$GL_LIB/lib" -lGL -L "$X11_LIB/lib" -lX11)
+out=$PWD/target/gui
+if [[ ${1:-} == --flags ]]; then
+  # --exclude-libs: hosts and other plugins may contain other versions.
+  echo "${include[*]} $out/libgui.a ${libs[*]} -Wl,--exclude-libs,ALL"
+  exit
+fi
+stamp=$(echo "$IMGUI_SRC $PUGL_SRC ${include[*]} ${libs[*]}"; cat scripts/build-gui native/cljn_faust/gui/{window,panel,live}.*)
+stamp=$(sha256sum <<<"$stamp")
+mkdir -p "$out"
+exec 9>"$out/lock"
+flock 9 # tests may run in pairs
+[[ -f $out/libcfaust_gui.so && $(cat "$out/stamp" 2>/dev/null) == "$stamp" ]] && exit
+echo "building $out" >&2
+tmp=$(mktemp -d "$out/build.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+pids=()
+for f in common internal x11 x11_gl; do
+  cc -std=c11 -D_POSIX_C_SOURCE=200809L -DPUGL_STATIC -DUSE_XCURSOR=0 -DUSE_XRANDR=0 -DUSE_XSYNC=0 \
+    -O2 -fPIC -fvisibility=hidden "${include[@]}" -c "$PUGL_SRC/src/$f.c" -o "$tmp/pugl_$f.o" & pids+=($!)
+done
+for f in imgui imgui_draw imgui_tables imgui_widgets backends/imgui_impl_opengl3; do
+  c++ -std=c++17 -O2 -fPIC -fvisibility=hidden "${include[@]}" -c "$IMGUI_SRC/$f.cpp" -o "$tmp/${f##*/}.o" & pids+=($!)
+done
+for p in "${pids[@]}"; do wait "$p"; done
+ar rcs "$tmp/libgui.a" "$tmp"/*.o
+c++ -std=c++17 -O2 -Wall -Wextra -fPIC -shared -pthread -I native "${include[@]}" native/cljn_faust/gui/live.cpp \
+  "$tmp/libgui.a" -Wl,--exclude-libs,ALL "${libs[@]}" -Wl,-rpath,"$GL_LIB/lib:$X11_LIB/lib" -o "$tmp/libcfaust_gui.so"
+mv -f "$tmp/libgui.a" "$tmp/libcfaust_gui.so" "$out/"
+echo "$stamp" >"$out/stamp"

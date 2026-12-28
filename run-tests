@@ -3,7 +3,7 @@
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 unset LC_ALL LC_NUMERIC
-export LANG=en_US.UTF-8 QT_QPA_PLATFORM=offscreen
+export LANG=en_US.UTF-8
 jobs=1
 if [[ ${1:-} == -j ]]; then
   jobs=${2:-}
@@ -25,13 +25,16 @@ done
 run_one() {
   local t=$1 out code start=$EPOCHREALTIME
   echo "== $t"
-  if [[ $t == ui-test && -z ${QT_PREFIX:-} ]]; then
-    echo 'SKIPPED: ui-test needs nix develop .#ui'; return 0
-  fi
   if [[ $t == native-test && ${AOT:-} == static ]]; then
     echo "SKIPPED: native-test needs eval, which static programs don't have"; return 0
   fi
-  out=$(timeout "${TEST_TIMEOUT:-300}" ./dev "cljn-faust.$t" 2>&1); code=$?
+  # A screen of its own, drawn without a GPU. SHOW=1 uses the real one.
+  local screen=()
+  if [[ $t == ui-test && -z ${SHOW:-} ]]; then
+    screen=(env -u WAYLAND_DISPLAY GALLIUM_DRIVER=softpipe LIBGL_ALWAYS_SOFTWARE=1
+      "$XVFB_RUN" -a -s '-screen 0 1280x900x24')
+  fi
+  out=$(timeout "${TEST_TIMEOUT:-300}" "${screen[@]}" ./dev "cljn-faust.$t" 2>&1); code=$?
   printf '%s\n' "$out"
   [[ -z ${AOT:-} ]] || rm -rf "target/aot-$AOT/cljn-faust.$t"
   LC_ALL=C awk -v t="$t" -v start="$start" -v end="$EPOCHREALTIME" 'BEGIN {printf "time %s %.2fs\n", t, end-start}'

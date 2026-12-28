@@ -7,7 +7,7 @@ Run from the checkout with Nix and Bash 5. No need to enter `nix develop` first.
 ./verify quick graph-test              # or name one or more suites
 ./verify affected                       # uncommitted changes, including staged and untracked
 ./verify affected src/cljn_faust/ui.jank  # explicit paths instead of Git discovery
-./verify full                           # all suites including offscreen Qt (~3 min)
+./verify full                           # all suites including the window (~3.5 min)
 AOT=static ./verify quick session-test  # also AOT=dynamic; use full for the whole suite
 ```
 
@@ -18,8 +18,9 @@ See `verify` for the map. Unknown code paths or removed tests trigger `full`; do
 files are ignored. No code changes selects `quick`. After committing, pass paths explicitly.
 
 **Before a milestone**, run `full` and both AOT modes for compilation-sensitive changes. Static
-skips `native-test` (needs `eval`). Full and UI checks require the sibling `../cljn-qt` checkout
-(or `CLJN_QT_SRC`). Tests don't require a sound card. For physical playback see `cljn-faust.listen`.
+skips `native-test` (needs `eval`). Tests don't require a screen or a sound card: `ui-test`
+gets a virtual screen, drawn without a GPU. `SHOW=1` uses the real one. For physical
+playback see `cljn-faust.listen`.
 
 ## Threads
 
@@ -51,12 +52,12 @@ problems. Not tested: 128 frames, `-O2`, and a heavier load.
 
 ## Runner
 
-- `verify` caches Nix development profiles under `target/verify/`, separately for default and UI,
-  keyed by architecture and `flake.nix`/`flake.lock` contents. First use may add ~14 s. Source
+- `verify` caches Nix development profiles under `target/verify/`, keyed by architecture and
+  `flake.nix`/`flake.lock` contents. First use may add ~14 s. Source
   edits don't need a new shell. `VERIFY_REFRESH=1` refreshes a profile. Removing `target/verify/`
   when idle releases the profiles' store references. Never commit them.
 - Inside `nix develop`, `./run-tests [-j 2] [name-test ...]` bypasses profile setup. It defaults
-  to serial and skips UI outside `.#ui`. `verify` defaults to two workers; `TEST_JOBS=1` forces
+  to serial. `verify` defaults to two workers; `TEST_JOBS=1` forces
   serial. Only six offline JIT suites can overlap, in pairs. AOT, exports, UI, live audio and new
   suites run alone. Don't run multiple verification commands concurrently in one checkout.
 - Each suite uses a fresh process. Look for `time NAME Ns` (includes launch and AOT build) and
@@ -78,6 +79,6 @@ It doesn't connect to or replace the live REPL. Keep it open for repeated offlin
 ```
 
 Check for `graph-test passed`, not just `nil`. Restart after header, macro or compiler flag changes.
-Don't reuse this process for Qt, audio or tests with shared state. Its working directory is
+Don't reuse this process for the window, audio or tests with shared state. Its working directory is
 `target/test-repl`, not the project root. Confirm results with `./verify` in fresh processes.
 See [optimization.md](optimization.md) for measurements and limits.

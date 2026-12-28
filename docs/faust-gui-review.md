@@ -31,7 +31,7 @@ metadata and slider scaling.
 ## Suggested order
 
 1. **Metadata:** store the `declare` key/value pairs on each `param` and expose them as a Clojure
-   map. This is simpler than inheriting from `MetaDataUI` and works for any UI (Qt, ImGui, CLAP).
+   map. This is simpler than inheriting from `MetaDataUI` and works for any UI (the window, CLAP).
 2. **Log/exp sliders:** convert in the UI, using `ValueConverter.h` or the same formulas in Clojure.
    `ctl!` keeps taking real values such as Hz.
 3. **Meters:** after each block, the audio thread copies bargraph zones to atomics, which the UI

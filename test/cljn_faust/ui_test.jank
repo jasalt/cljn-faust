@@ -1,16 +1,15 @@
 (ns cljn-faust.ui-test
+  "Uses the real window, with mouse and key events sent to it. Needs a display;
+  run-tests makes one."
   (:require [cljn-faust.check :refer [check error-of finish!]]
             [cljn-faust.timer :as timer]
-            [clojure.string :as str]
+            [cljn-faust.test-io :as io]
             [cljn-faust.engine :as e]
             [cljn-faust.sounds :as x]
-            [cljn-faust.synth :as y :refer [defsynth play! ctl! stop! params]]
+            [cljn-faust.synth :as y :refer [defsynth play! play-poly! ctl! stop! params]]
             [cljn-faust.ui :as ui]
-            [cljn-qt.core :as qt]
-            [cljn-qt.test :as t]
-            [cljn-qt.ui :as qui]
             [example-synths :as ex])
-  (:include "clocale"))
+  (:include "cljn_faust/gui/engine_link.hpp"))
 
 (defn close? [a b tol] (< (abs (- a b)) tol))
 (defn eventually
@@ -20,87 +19,92 @@
     (cond (f) true
           (= n 150) false
           :else (do (cpp/jank.runtime.sleep 20) (recur (inc n))))))
-(defn widget [n] (qt/find (:win @ui/window) n))
+(defn frames! "Waits for n more frames." [n]
+  (let [until (+ n (cpp/cfaust_gui.window_frames))]
+    (eventually #(>= (cpp/cfaust_gui.window_frames) until))))
 (defn value [synth path] (:value (first (filter (fn [p] (= path (:path p))) (params synth)))))
+(defn shown? [synth path] (cpp/cfaust.gui_has (str (:name synth) " " path)))
+(defn drag! [synth path up] (cpp/cfaust.gui_drag (str (:name synth) " " path) up))
+(defn picture! [n] (frames! 3) (ui/screenshot! (str "target/ui-test/" n ".bmp")))
 
 (defsynth tone [freq [220 50 5000] amp [0.3 0 1]] [:* amp (x/sine freq)])
 (defsynth loose [level 0] [:* 0.001 level])
+(defsynth keyed [freq 440 gate [0 0 1] bright [0.5 0 1]] [:* gate bright (x/sine freq)])
 
 (defn -main [& _]
-  (doseq [p [{:min 50 :max 5000 :step 0.001} {:min 0 :max 1 :step 0.001} {:min -5 :max 5 :step 1}]]
-    (check (str "slider positions and values agree for " p)
-           (every? (fn [i] (= i (ui/position (assoc p :value (ui/value-at p i))))) (range 0 1001 50))))
-  (check "decimals" (= [3 2 0 0] (mapv (fn [s] (ui/decimals {:step s})) [0.001 0.01 1 10])))
-
+  (io/mkdir! "target/ui-test")
   (e/set-gain! 1.0)
   (e/start-audio! :null)
-  ;; The slowest first window: widgets of all kinds at once, nothing compiled yet
   (play! ex/bass)
   (play! ex/pad)
-  (println "    first window ms" (timer/measure-ms (ui/open!)))
-  (check "the window opens with synths already playing" (and (widget "cutoff-slider") (widget "room-slider")))
+  (println "    window ms" (timer/measure-ms (ui/open!)))
+  (check "the window opens with synths already playing"
+         (and (ui/open?) (eventually #(and (shown? ex/bass "cutoff") (shown? ex/pad "room")))))
+  (picture! "examples")
   (stop!)
-  (check "Qt leaves the decimal point alone" (= "." (str (cpp/.-decimal_point (cpp/* (cpp/std.localeconv))))))
-  (check "controls go when all synths stop" (eventually #(nil? (widget "cutoff-slider"))))
+  (check "controls go when all synths stop" (eventually #(not (shown? ex/bass "cutoff"))))
 
   (play! tone)
-  (check "controls appear when a synth plays" (eventually #(widget "freq-slider")))
-  (check "they show its values" (close? 220 (qt/get (widget "freq-number") :value) 0.01))
-  (ctl! tone :freq 440)
-  (check "they follow ctl!" (eventually #(close? 440 (qt/get (widget "freq-number") :value) 0.01)))
-  (check "without writing back a rounded value" (= 440.0 (value tone "freq")))
-  (t/drag! (widget "amp-slider") 500)
-  (check "a slider sets its parameter" (eventually #(close? 0.5 (value tone "amp") 1.0e-6)))
-  (check "and the number follows" (eventually #(close? 0.5 (qt/get (widget "amp-number") :value) 1.0e-6)))
-  (qt/set! (widget "freq-number") :value 1000)
-  (check "a number sets its parameter" (eventually #(= 1000.0 (value tone "freq"))))
-  (check "and the slider follows" (eventually #(= 651 (qt/get (widget "freq-slider") :value))))
-  (check "the scope shows the sound" (eventually #(> (reduce max (e/scope 1024)) 0.45)))
-  (check "and is drawn"
-         (let [id (widget "scope")]
-           (eventually (fn [] (some (fn [y] (= "#101418" (t/pixel id 100 y))) (range 0 100 10))))))
+  (check "controls appear when a synth plays" (eventually #(shown? tone "freq")))
+  (ctl! tone :freq 440.123)
+  (frames! 3)
+  (check "showing a value doesn't change it" (close? 440.123 (value tone "freq") 1.0e-4))
+  ;; 150 pixels are the whole range
+  (check "a knob can be dragged" (drag! tone "amp" 30))
+  (check "and sets its parameter" (eventually #(close? 0.5 (value tone "amp") 0.01)))
+  (drag! tone "freq" 75)
+  (check "wide ranges are logarithmic" (eventually #(close? (* 440.123 10) (value tone "freq") 60)))
+  (drag! tone "amp" -300)
+  (check "a knob stops at its end" (eventually #(= 0.0 (value tone "amp"))))
+  (ctl! tone :freq 220 :amp 0.5)
+  (check "the scope has sound" (eventually #(> (reduce max (e/scope 1024)) 0.45)))
+  (picture! "tone")
 
-  ;; Redefining while it plays, from this thread, not Qt's
-  (let [freq (widget "freq-slider")]
-    (defsynth tone [freq [220 50 5000] cutoff [2000 100 9000] gate [1 0 1 1]]
-      [:* 0.2 gate (x/lowpass cutoff (x/saw freq))])
-    (check "a swap adds new controls" (eventually #(and (widget "cutoff-slider") (widget "gate-toggle"))))
-    (check "removes old ones" (nil? (widget "amp-slider")))
-    (check "and keeps the others, with their values"
-           (and (= freq (widget "freq-slider")) (= 1000.0 (value tone "freq")))))
-  (qt/set! (widget "gate-toggle") :checked false)
-  (check "a check box sets a switch" (eventually #(= 0.0 (value tone "gate"))))
+  ;; Redefining while it plays
+  (defsynth tone [freq [220 50 5000] cutoff [2000 100 9000] gate [1 0 1 1]]
+    [:* 0.2 gate (x/lowpass cutoff (x/saw freq))])
+  (check "a swap adds new controls" (eventually #(and (shown? tone "cutoff") (shown? tone "gate"))))
+  (check "and removes old ones" (not (shown? tone "amp")))
+  (drag! tone "gate" 0)
+  (check "a click flips a switch" (eventually #(= 0.0 (value tone "gate"))))
+  (cpp/jank.runtime.sleep 400)
+  (drag! tone "gate" 0)
+  (check "and back" (eventually #(= 1.0 (value tone "gate"))))
 
   (check "a bad redefinition throws" (error-of #(y/define! (:name tone) [:* 0.2 [:faust "no.such"]])))
-  (check "and is shown" (eventually #(re-find #"undefined symbol : such" (qt/get (widget "error") :text))))
-  (check "with the old controls" (some? (widget "cutoff-slider")))
-  (y/define! (:name tone) [:* 0.1 (x/sine [:slider "freq" 220 50 5000 0.001])])
-  (check "a good one clears the error" (eventually #(= "" (qt/get (widget "error") :text))))
+  (check "the old controls stay" (do (frames! 3) (shown? tone "cutoff")))
+  (picture! "error")
 
   (play! loose)
-  (check "a parameter without a range has no slider" (eventually #(and (widget "level-number") (nil? (widget "level-slider")))))
+  (check "a parameter without a range appears" (eventually #(shown? loose "level")))
+  (check "and takes typed numbers"
+         (and (cpp/cfaust.gui_type (str (:name loose) " level") "-12.5") (eventually #(= -12.5 (value loose "level")))))
+  (play-poly! keyed 4)
+  (check "synths played by notes show only their shared parameters"
+         (and (eventually #(shown? keyed "bright")) (not (shown? keyed "gate"))))
+  (picture! "all")
+  (stop! loose)
+  (stop! keyed)
 
-  ;; Swaps while the window polls
+  ;; Swaps while the window draws
   (doseq [i (range 60)]
     (y/define! (:name tone) (if (even? i)
                               [:* 0.1 (x/sine [:slider "freq" 220 50 5000 0.001])]
                               [:* [:slider "a" 0.1 0 1 0.001] (x/lowpass [:slider "b" 900 50 5000 1] (x/saw [:slider "c" 220 50 5000 1]))])))
-  (check "many swaps end with the right controls" (eventually #(and (widget "a-slider") (nil? (widget "freq-slider")))))
-  (println "    renders" (pr-str (qui/stats (:mount @ui/window))))
-  (qt/gui (fn []
-            (println "    tick ms" (/ (timer/measure-ms (dotimes [_ 50] (ui/tick!))) 50.0))
-            (println "    scope ms" (/ (timer/measure-ms (dotimes [_ 50] (ui/draw-scope 0 500 120))) 50.0))))
+  (check "many swaps end with the right controls" (eventually #(and (shown? tone "a") (not (shown? tone "freq")))))
 
-  (qt/set! (:win @ui/window) :visible false)
-  (check "open! shows a closed window again" (do (ui/open!) (qt/get (:win @ui/window) :visible)))
-  (stop!)
-  (check "and again at the end" (eventually #(nil? (widget "a-slider"))))
+  (check "the user can close the window" (and (cpp/cfaust_gui.ask_to_close) (eventually #(not (ui/open?)))))
+  (check "sound goes on" (= 1 (count @y/playing)))
+  (dotimes [_ 3] (ui/open!) (ui/close!))
+  (check "close! closes it" (not (ui/open?)))
+  (ui/open!)
+  (check "and it opens again" (and (ui/open?) (eventually #(shown? tone "a"))))
+  (check "opening it twice is harmless" (do (ui/open!) (ui/open?)))
   (println "   " (pr-str (e/stats)))
-  ;; Xruns are only printed: the null driver's thread has normal priority and now
-  ;; and then wakes late next to Qt. Rendering itself must stay fast.
+  ;; Xruns are only printed: the null driver's thread has normal priority.
   (check "blocks render in time, without bad samples"
          (and (< (:max-block-ms (e/stats)) 5.3) (zero? (:bad-samples (e/stats)))))
-  (ui/close!)
+  (stop!)
   (e/stop-audio!)
-
+  ;; The window is left open: a program must be able to end like that.
   (finish! "ui-test"))

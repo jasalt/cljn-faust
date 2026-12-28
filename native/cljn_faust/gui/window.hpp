@@ -35,10 +35,11 @@ namespace cfaust_gui
 
     window() = default;
     window(window const &) = delete;
+    window &operator=(window const &) = delete;
     ~window() { close(); }
 
     // parent: the X11 window to embed in, or 0 for a top-level one.
-    bool open(char const *title, int w, int h, std::uintptr_t parent = 0)
+    [[nodiscard]] bool open(char const *title, int w, int h, std::uintptr_t parent = 0)
     {
       if(view) return true;
       closing = false;
@@ -50,6 +51,12 @@ namespace cfaust_gui
       }
       puglSetWorldString(world, PUGL_CLASS_NAME, "cljn-faust");
       view = puglNewView(world);
+      if(!view)
+      {
+        error = "no memory for a window";
+        close();
+        return false;
+      }
       puglSetHandle(view, this);
       puglSetBackend(view, puglGlBackend());
       puglSetEventFunc(view, [](PuglView *v, PuglEvent const *e) {

@@ -8,7 +8,9 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -30,10 +32,12 @@ namespace cfaust_gui
     live_synths synths;
     std::string error, failure, wanted;
     bool started{ false }, saved{ false };
+    char const *thread_problem{ "" }; // not a string, as memory may be what is short
     places shown;
 
     bool save(window const &w, std::string const &path)
     {
+      if(w.captured.empty()) return false;
       std::FILE *f = std::fopen(path.c_str(), "wb");
       if(!f) return false;
       int const pad = (4 - w.width * 3 % 4) % 4;
@@ -48,7 +52,9 @@ namespace cfaust_gui
           for(int c : { p[2], p[1], p[0] }) std::fputc(c, f);
         for(int i = 0; i < pad; ++i) std::fputc(0, f);
       }
-      return std::fclose(f) == 0;
+      // The stream remembers an error of any write above.
+      bool const written = !std::ferror(f);
+      return std::fclose(f) == 0 && written;
     }
 
     // Used by the window's thread only.
@@ -132,7 +138,7 @@ namespace cfaust_gui
       }
     };
 
-    void run(live_engine e)
+    void show_window(live_engine const &e)
     {
       page p;
       p.engine = e;
@@ -183,8 +189,23 @@ namespace cfaust_gui
         }
         std::this_thread::sleep_until(next);
       }
-      w.close();
+    }
+
+    // The window's thread. An exception that left it would end the process, so it
+    // closes the window instead, or fails the open that waits for it.
+    void run(live_engine e) noexcept
+    {
+      char const *problem = nullptr;
+      try { show_window(e); }
+      catch(std::exception const &x)
+      {
+        problem = "can't open a window: an error in its thread";
+        std::fprintf(stderr, "cljn-faust: the window closed: %s\n", x.what());
+      }
+      catch(...) { problem = "can't open a window: an error in its thread"; }
       std::lock_guard const l(gate);
+      if(!started && problem) thread_problem = problem;
+      started = true;
       opened = false;
       id = 0;
       wanted.clear();
@@ -199,6 +220,9 @@ namespace cfaust_gui
       Display *d{ XOpenDisplay(nullptr) };
       Window to{ Window(id.load()) };
       ~sender() { if(d) XCloseDisplay(d); }
+      sender() = default;
+      sender(sender const &) = delete;
+      sender &operator=(sender const &) = delete;
       explicit operator bool() const { return d && to; }
       void send(XEvent &e)
       {
@@ -252,11 +276,13 @@ namespace cfaust_gui
     if(thread.joinable()) thread.join(); // closed by the user
     stop = false;
     started = false;
+    failure.clear();
+    thread_problem = "";
     frames = 0;
     thread = std::thread(run, e);
     std::unique_lock lock(gate);
     changed.wait(lock, [] { return started; });
-    return failure;
+    return failure.empty() ? thread_problem : failure;
   }
   bool window_open() { return opened; }
   long window_frames() { return frames; }
@@ -307,6 +333,7 @@ namespace cfaust_gui
     if(!drag(x, y, x, y)) return false;
     usleep(400000); // so that the next click isn't a double-click
     sender s;
+    if(!s) return false;
     s.key(XK_End);
     for(int i = 0; i < 24; ++i) s.key(XK_BackSpace);
     for(char const c : digits) s.key(KeySym(c)); // Latin-1 keysyms are the characters

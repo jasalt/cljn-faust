@@ -25,6 +25,8 @@
 #include <mutex>
 #include <stdexcept>
 #include <cstdint>
+#include <cstdio>
+#include <memory>
 #include <string>
 #include <thread>
 #include <utility>
@@ -216,7 +218,7 @@ namespace cfaust
     T *items[size]{};
     std::atomic<unsigned> head{ 0 }, tail{ 0 };
 
-    bool push(T *v)
+    [[nodiscard]] bool push(T *v)
     {
       auto const h = head.load(std::memory_order_relaxed);
       if(h - tail.load(std::memory_order_acquire) == size) return false;
@@ -224,7 +226,7 @@ namespace cfaust
       head.store(h + 1, std::memory_order_release);
       return true;
     }
-    T *pop()
+    [[nodiscard]] T *pop()
     {
       auto const t = tail.load(std::memory_order_relaxed);
       if(t == head.load(std::memory_order_acquire)) return nullptr;
@@ -343,7 +345,7 @@ namespace cfaust
       current = v;
       if(v->poly)
         for(int p = 0; looped_count > 0 && p < 128; ++p)
-          if(looped[p].on) v->timed.push({ note_event::on, p, looped[p].gain });
+          if(looped[p].on) (void)v->timed.push({ note_event::on, p, looped[p].gain }); // its queue is empty and has room for all
       fade_pos = 0;
       fade_len = std::max(1, fade_frames);
       if(fading && fade_len > 1 && !v->lead.empty())
@@ -555,9 +557,13 @@ namespace cfaust
       }
       if(driver == driver_kind::portaudio)
       {
-        Pa_StopStream(stream);
-        Pa_CloseStream(stream);
-        Pa_Terminate();
+        // Stopping goes on after an error: closing also ends a stream that didn't stop.
+        auto const report = [](PaError e, char const *what) {
+          if(e != paNoError) std::fprintf(stderr, "PortAudio: %s: %s\n", what, Pa_GetErrorText(e));
+        };
+        report(Pa_StopStream(stream), "stop");
+        report(Pa_CloseStream(stream), "close");
+        report(Pa_Terminate(), "terminate");
         stream = nullptr;
       }
       driver = driver_kind::none;
@@ -621,14 +627,15 @@ namespace cfaust
   {
     std::lock_guard<std::mutex> const l{ eng.control };
     slot &s = slot_at(i);
-    voice *v = c ? new voice{ std::move(c), eng.sr, notes } : new voice;
+    // Ours until the slot has it: any step before that may throw.
+    auto v = c ? std::make_unique<voice>(std::move(c), eng.sr, notes) : std::make_unique<voice>();
     if(notes == 0)
     {
       s.held.clear();
       set_loop_locked(s, {});
       s.drop_notes.store(true, std::memory_order_release);
     }
-    for(note_event const &e : s.held) v->notes.push(e);
+    for(note_event const &e : s.held) (void)v->notes.push(e); // room for all: one per pitch
     if(s.newest) v->carry_params(*s.newest);
     if(eng.warm_up > 0 && !v->poly && s.newest && !s.newest->players.empty())
     {
@@ -641,9 +648,9 @@ namespace cfaust
       flush_denormals const ftz;
       v->render_lead();
     }
-    s.newest = v;
+    s.newest = v.get();
     // A pending voice the audio side never took is still ours to free.
-    delete s.pending.exchange(v, std::memory_order_acq_rel);
+    delete s.pending.exchange(v.release(), std::memory_order_acq_rel);
     eng.collect_locked();
   }
   inline void play_processor(long long i, long long id) { hand_over(i, get_processor(id)->owner, 0); }
@@ -853,12 +860,14 @@ namespace cfaust
     PaError e = Pa_Initialize();
     if(e != paNoError) throw std::runtime_error(std::string("PortAudio: ") + Pa_GetErrorText(e));
     e = Pa_OpenDefaultStream(&eng.stream, 0, 2, paFloat32, sr, static_cast<unsigned long>(frames), pa_callback, nullptr);
-    if(e == paNoError && (e = Pa_StartStream(eng.stream)) != paNoError) Pa_CloseStream(eng.stream);
+    if(e == paNoError && (e = Pa_StartStream(eng.stream)) != paNoError) (void)Pa_CloseStream(eng.stream);
     if(e != paNoError)
     {
+      // The first error is the one to report, so later ones are ignored.
+      std::string const message = std::string("PortAudio: ") + Pa_GetErrorText(e);
       eng.stream = nullptr;
-      Pa_Terminate();
-      throw std::runtime_error(std::string("PortAudio: ") + Pa_GetErrorText(e));
+      (void)Pa_Terminate();
+      throw std::runtime_error(message);
     }
     eng.driver = driver_kind::portaudio;
   }
@@ -911,7 +920,7 @@ namespace cfaust
   };
   // Waits until the file is complete. Everything returned is about that file,
   // even if another thread starts the next recording at once.
-  inline recording stop_recording()
+  [[nodiscard]] inline recording stop_recording()
   {
     std::lock_guard<std::mutex> const r{ tape.control };
     if(!tape.writer.joinable()) throw std::runtime_error("not recording");

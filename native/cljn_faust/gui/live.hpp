@@ -18,8 +18,8 @@ namespace cfaust_gui
     long long xruns{ 0 }, bad_samples{ 0 };
     double max_block_ms{ 0 };
   };
-  // How the window reads and changes the engine. Its thread calls these; they
-  // must not throw. `params` may return false to keep what was shown before.
+  // How the window reads and changes the engine. Its thread calls these. One
+  // that throws costs a frame. `params` may return false to keep what was shown before.
   struct live_engine
   {
     bool (*params)(int slot, std::vector<live_param> &to);
@@ -32,17 +32,17 @@ namespace cfaust_gui
   using live_synths = std::vector<live_synth>;
 
   // Any thread. open returns "" or what went wrong, and raises an open window.
-  std::string open_window(live_engine const &e);
+  [[nodiscard]] std::string open_window(live_engine const &e);
   void close_window();
   bool window_open();
   void show_synths(live_synths const &all);
   void show_error(std::string const &message); // "" for none
 
   // For tests and pictures. Points are in window coordinates.
-  bool screenshot(std::string const &path); // BMP
+  [[nodiscard]] bool screenshot(std::string const &path); // BMP
   long window_frames();
-  bool find_control(std::string const &synth_and_path, int &x, int &y);
-  bool drag(int x0, int y0, int x1, int y1);
-  bool type_text(int x, int y, std::string const &digits); // click, type and Enter
-  bool ask_to_close();
+  [[nodiscard]] bool find_control(std::string const &synth_and_path, int &x, int &y);
+  [[nodiscard]] bool drag(int x0, int y0, int x1, int y1);
+  [[nodiscard]] bool type_text(int x, int y, std::string const &digits); // click, type and Enter
+  [[nodiscard]] bool ask_to_close();
 }

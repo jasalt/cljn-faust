@@ -40,7 +40,11 @@ namespace cfaust
       asm volatile("msr fpcr, %0" : : "r"(saved | (1ul << 24)));
     }
     ~flush_denormals() { asm volatile("msr fpcr, %0" : : "r"(saved)); }
+#else
+    flush_denormals() = default;
 #endif
+    flush_denormals(flush_denormals const &) = delete;
+    flush_denormals &operator=(flush_denormals const &) = delete;
   };
 
   struct note_event
@@ -56,7 +60,7 @@ namespace cfaust
     note_event items[size]{};
     std::atomic<unsigned> head{ 0 }, tail{ 0 };
 
-    bool push(note_event e)
+    [[nodiscard]] bool push(note_event e)
     {
       auto const h = head.load(std::memory_order_relaxed);
       if(h - tail.load(std::memory_order_acquire) == size) return false;
@@ -83,7 +87,7 @@ namespace cfaust
   // One instance. All fields but the first two are for notes.
   struct player
   {
-    ::dsp *instance{ nullptr };
+    std::unique_ptr<::dsp> instance;
     std::vector<float *> zones; // same order as instrument::params
 
     enum state_t { idle, held, released } state{ idle };
@@ -121,28 +125,20 @@ namespace cfaust
     // notes == 0: one instance that always plays.
     instrument(std::function<::dsp *()> const &make, int rate, int notes) : poly{ notes > 0 }, sr{ rate }
     {
-      players.resize(std::max(1, notes));
-      try
+      players.resize(size_t(std::max(1, notes)));
+      for(player &p : players)
       {
-        for(player &p : players)
-        {
-          p.instance = make();
-          p.instance->init(sr);
-          param_collector ui;
-          p.instance->buildUserInterface(&ui);
-          for(auto &q : ui.params) p.zones.push_back(q->zone);
-          if(params.empty()) params = std::move(ui.params);
-        }
-        for(auto &p : params) roles.push_back(poly ? role_of(p->label) : role::shared);
-        if(poly && (!has(role::gate) || !(has(role::freq) || has(role::note))))
-          throw std::runtime_error("playing notes needs a gate parameter, and freq or note");
+        p.instance.reset(make());
+        p.instance->init(sr);
+        param_collector ui;
+        p.instance->buildUserInterface(&ui);
+        for(auto &q : ui.params) p.zones.push_back(q->zone);
+        if(params.empty()) params = std::move(ui.params);
       }
-      catch(...)
-      {
-        for(player &p : players) delete p.instance;
-        throw;
-      }
-      ::dsp *d = players[0].instance;
+      for(auto &p : params) roles.push_back(poly ? role_of(p->label) : role::shared);
+      if(poly && (!has(role::gate) || !(has(role::freq) || has(role::note))))
+        throw std::runtime_error("playing notes needs a gate parameter, and freq or note");
+      ::dsp *const d = players[0].instance.get();
       in.assign(d->getNumInputs(), std::vector<float>(max_block));
       out.assign(d->getNumOutputs(), std::vector<float>(max_block));
       if(poly) one = out;
@@ -154,7 +150,6 @@ namespace cfaust
     }
     instrument(instrument const &) = delete;
     instrument &operator=(instrument const &) = delete;
-    ~instrument() { for(player &p : players) delete p.instance; }
 
     bool has(role r) const { return std::find(roles.begin(), roles.end(), r) != roles.end(); }
 

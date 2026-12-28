@@ -1,5 +1,6 @@
-// Connects the REPL's window to the engine. The window's thread calls these, so
-// they use no Clojure and don't throw.
+// Connects the REPL's window to the engine. The window's thread calls the first
+// four, which use no Clojure. They may throw only for lack of memory; the window
+// then drops a frame.
 #pragma once
 
 #include <cljn_faust/engine.hpp>
@@ -11,7 +12,7 @@ namespace cfaust
   inline bool gui_params(int i, std::vector<cfaust_gui::live_param> &to)
   {
     std::unique_lock<std::mutex> const l{ eng.control, std::try_to_lock };
-    if(!l) return false;
+    if(!l || i < 0 || i >= slot_count) return false;
     if(voice *v = eng.slots[i].newest)
       for(param const *p : v->shared_params())
         to.push_back({ p->path, p->value.load(std::memory_order_relaxed), p->init, p->lo, p->hi, p->step });
@@ -42,7 +43,7 @@ namespace cfaust
   struct gui_closer { ~gui_closer() { cfaust_gui::close_window(); } };
   inline gui_closer closes_gui_first;
 
-  inline std::string open_gui() { return cfaust_gui::open_window({ gui_params, gui_set, gui_scope, gui_stats }); }
+  [[nodiscard]] inline std::string open_gui() { return cfaust_gui::open_window({ gui_params, gui_set, gui_scope, gui_stats }); }
   inline void add_gui_synth(cfaust_gui::live_synths &all, long long slot, std::string const &name)
   {
     all.push_back({ to_int(slot, "the slot"), name });

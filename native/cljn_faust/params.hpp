@@ -46,7 +46,7 @@ namespace cfaust
       std::string path;
       for(size_t i = 0; i < groups.size(); ++i)
         if(i > 0 || groups[i] != root_name) path += groups[i] + "/";
-      params.emplace_back(new param{ label, path + label, init, lo, hi, step, zone, { init } });
+      params.push_back(std::unique_ptr<param>{ new param{ label, path + label, init, lo, hi, step, zone, { init } } });
     }
 
     void openTabBox(char const *l) override { groups.push_back(l); }

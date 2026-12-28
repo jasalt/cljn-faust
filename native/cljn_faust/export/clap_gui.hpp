@@ -1,11 +1,21 @@
 // The window of an exported plugin. X11, embedded in the host's window and driven
 // by the host's timer, so all of it runs on the host's main thread. Adapted from
 // ../planet-synth.
+#pragma once
+
+#include <cljn_faust/export/guarded.hpp>
+#include <cljn_faust/gui/panel.hpp>
+#include <cljn_faust/gui/window.hpp>
+
 #include <clap/clap.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <vector>
 
 namespace cfaust_gui
 {
@@ -68,6 +78,7 @@ namespace cfaust_gui
   // parameters, in the order of `ids`; `set` changes one and returns its new value.
   struct plugin_window
   {
+    char const *name{ "" };
     clap_host_t const *host{};
     clap_host_timer_support_t const *timers{};
     clap_host_params_t const *params{};
@@ -80,8 +91,9 @@ namespace cfaust_gui
     clap_id timer{ CLAP_INVALID_ID };
     clap_id held{ CLAP_INVALID_ID }; // between begin and end
 
-    void init(clap_host_t const *h)
+    void init(clap_host_t const *h, char const *plugin)
     {
+      name = plugin;
       host = h;
       timers = static_cast<clap_host_timer_support_t const *>(h->get_extension(h, CLAP_EXT_TIMER_SUPPORT));
       params = static_cast<clap_host_params_t const *>(h->get_extension(h, CLAP_EXT_PARAMS));
@@ -104,12 +116,12 @@ namespace cfaust_gui
       draw_controls(all, [&](control const &c, edit what, double v) { report(ids[std::size_t(&c - all.data())], what, v); });
       end_page();
     }
-    bool attach(std::uintptr_t parent)
+    [[nodiscard]] bool attach(std::uintptr_t parent)
     {
       close();
-      if(!w.open(plugin_name, width, height, parent))
+      if(!w.open(name, width, height, parent))
       {
-        std::fprintf(stderr, "%s: no window: %s\n", plugin_name, w.error.c_str());
+        std::fprintf(stderr, "%s: no window: %s\n", name, w.error.c_str());
         return false;
       }
       if(timers->register_timer(host, 16, &timer)) return true;
@@ -126,7 +138,7 @@ namespace cfaust_gui
     }
   };
 
-  static plugin_window &window_of(clap_plugin_t const *c); // in clap_main.cpp
+  plugin_window &window_of(clap_plugin_t const *c); // in clap_main.cpp
 
   // Doesn't look at the host's timers: Qtractor asks through a temporary host
   // that has none.

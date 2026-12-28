@@ -90,7 +90,7 @@ namespace cfaust
   };
   inline processor_registry processors;
 
-  inline long long add_processor(processor_ref p)
+  [[nodiscard]] inline long long add_processor(processor_ref p)
   {
     std::lock_guard<std::mutex> const l{ processors.m };
     processors.items[processors.next] = std::move(p);
@@ -119,7 +119,7 @@ namespace cfaust
 
   // A new processor with fresh state, sharing the code of `id`. Returns 0 if
   // `id` is gone.
-  inline long long copy_processor(long long id)
+  [[nodiscard]] inline long long copy_processor(long long id)
   {
     code_ref c;
     {
@@ -215,10 +215,16 @@ namespace cfaust
   inline std::atomic<long long> compile_count{ 0 };
 
   // Take ownership immediately after the factory call, before returning to Clojure.
-  inline long long adopt_factory(llvm_dsp_factory *l, interpreter_dsp_factory *i, std::string const &err)
+  [[nodiscard]] inline long long adopt_factory(llvm_dsp_factory *l, interpreter_dsp_factory *i, std::string const &err)
   {
     if(!l && !i) throw std::runtime_error(err.empty() ? "Faust compilation failed" : err);
-    return add_processor(std::make_shared<processor>(std::make_shared<code>(l, i)));
+    // Until `code` has them
+    std::unique_ptr<llvm_dsp_factory, bool (*)(llvm_dsp_factory *)> llvm{ l, deleteDSPFactory };
+    std::unique_ptr<interpreter_dsp_factory, bool (*)(interpreter_dsp_factory *)> interp{ i, deleteInterpreterDSPFactory };
+    auto c = std::make_shared<code>(l, i);
+    (void)llvm.release();
+    (void)interp.release();
+    return add_processor(std::make_shared<processor>(std::move(c)));
   }
 
   // ---- offline rendering --------------------------------------------------------

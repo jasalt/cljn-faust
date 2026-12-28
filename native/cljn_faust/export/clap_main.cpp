@@ -60,7 +60,7 @@ namespace
         clap_id id = 2166136261u;
         for(unsigned char const c : p->path) id = (id ^ c) * 16777619u;
         while(id == CLAP_INVALID_ID || find(id)) ++id;
-        knobs.emplace_back(new knob{ id, p->path, p->init, p->lo, p->hi, p->step, { p->init } });
+        knobs.push_back(std::unique_ptr<knob>{ new knob{ id, p->path, p->init, p->lo, p->hi, p->step, { p->init } } });
       }
 #ifdef CLJN_FAUST_GUI
       for(auto const &k : knobs) gui.ids.push_back(k->id);
@@ -93,7 +93,7 @@ namespace
       if(std::isfinite(v)) k.value.store(std::clamp(float(v), k.lo, k.hi), std::memory_order_relaxed);
     }
 
-    bool activate(double rate)
+    [[nodiscard]] bool activate(double rate)
     {
       links.clear();
       sound.reset();
@@ -110,7 +110,8 @@ namespace
       if(!sound || !note_count) return;
       if(key < 0) kind = cfaust::note_event::all_off;
       if(key > 127) return;
-      sound->notes.push({ kind, key, float(std::clamp(gain, 0.0, 1.0)) });
+      // More than fit in the queue within one block are dropped.
+      (void)sound->notes.push({ kind, key, float(std::clamp(gain, 0.0, 1.0)) });
     }
 
     void event(clap_event_header_t const *h)
@@ -381,7 +382,7 @@ namespace
       p->clap = { &descriptor, p,
                   [](clap_plugin_t const *c) {
 #ifdef CLJN_FAUST_GUI
-                    return guarded(false, [&] { self(c)->gui.init(self(c)->host); return true; });
+                    return guarded(false, [&] { self(c)->gui.init(self(c)->host, plugin_name); return true; });
 #else
                     return c != nullptr;
 #endif

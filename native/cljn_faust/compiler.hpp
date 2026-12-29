@@ -150,6 +150,11 @@ namespace cfaust
       throw std::runtime_error("no Faust compiler session on this thread");
   }
 
+  // The lock stays held while the session's ClojureNative code runs, because
+  // libfaust's global context must not change under it. This is safe as long as
+  // the body doesn't wait for another thread that needs a session: that would
+  // deadlock. Nesting on one thread throws instead, and call-in-session ends the
+  // session even if the body throws.
   inline void begin_session()
   {
     if(session.owner.load() == std::this_thread::get_id())

@@ -8,7 +8,8 @@
 
 (defn call-in-session
   "Calls f with the libfaust compiler locked to this thread. Sessions can't be
-  nested. The compiler is released even if f throws."
+  nested. The compiler is released even if f throws. f must not wait for
+  another thread that needs a session: that would deadlock."
   [f]
   (cpp/cfaust.begin_session)
   (try
